@@ -1,7 +1,9 @@
 # Ideas for later
 
 Suggestions collected while designing the game. Nothing here is built yet
-unless noted.
+unless noted. Ideas marked **(breaks the design rule)** would need counters,
+tokens or remembering things, which [DESIGN.md](DESIGN.md) rules out; they
+stay here only as a record.
 
 ## Making Defensive and Controlled shots worth playing
 
@@ -15,10 +17,12 @@ hidden risk.
 - **Defensive shots survive W cards** if beaten by only 1 (play and miss).
 - **An "if beaten" corner on each shot card.** *(Built as the lose result.)*
 - **Getting your eye in.** Each surviving Defensive/Controlled shot gives +1
-  (max +3) to Attacking shots; a wicket resets it. *(Built differently: new
+  (max +3) to Attacking shots; a wicket resets it. **(breaks the design rule: a counter)** *(Built differently: new
   batters' cards start face down and each ball won turns one more face up.)*
 - **Pressure.** Two dots in a row give the bowler +1; any run clears it.
-- **Supply.** Smaller Attacking pile, or a limit of 2 Attacking shots per over.
+  (Readable from the current over row, so it fits the design rule.)
+- **Supply.** Smaller Attacking pile. (A limit of 2 Attacking shots per over
+  **breaks the design rule**.)
 
 ## Shot v delivery matchups (all information on the cards)
 
@@ -49,7 +53,7 @@ Bowling:
 - **Risky deliveries:** high score, but losing means a no-ball (1 run, ball
   re-bowled, next ball a free hit).
 - **Tiring:** -1 in a bowler's second over unless their first cost under 4
-  ("in rhythm").
+  ("in rhythm"). (Readable from the pile size and the scorecard.)
 
 Batting:
 - **Step down the pitch** (v spin): delivery one step fuller (+2); losing means
@@ -61,7 +65,8 @@ Batting:
 
 Either side:
 - **One review per innings (DRS):** challenge a wicket by drawing the top card
-  of your pile; if it beats the bowler's card, not out.
+  of your pile; if it beats the bowler's card, not out. **(breaks the design
+  rule: tracking a review, unless reviews are cards in the deck)**
 - **Batting order cards** with star players and tail-enders.
   *(Partly built: batters 1-5, all-rounders 6-8, bowlers 9-11 with different
   hand sizes.)*
@@ -76,8 +81,9 @@ Either side:
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.
 - Unseen draws should be a last resort, but the smart batter plays them on
-  ~75% of balls (1-5 scores, Basic game). Options: a cost per unseen draw, a
-  limit per over, or making pile averages weaker than a decent hand card.
+  ~75% of balls (1-5 scores, Basic game). Fix it through the cards (e.g. make
+  pile averages weaker than a decent hand card), not with a per-over limit,
+  which **breaks the design rule**.
 - With no bowler refills and hands of 5 or fewer, every hand card gets bowled
   in the over, so a bowler's only real choice is the order (and which bowler).
 

@@ -9,6 +9,13 @@ The game is built for **trying out rule ideas quickly**: the engine
 (what the cards are and what happens when a delivery meets a shot). Several
 rulesets run side by side, and every setting can be changed on the setup screen.
 
+## Design rule
+
+**Everything in the game should be visible from the cards**: the over row shows
+how many balls have been bowled, face-down batting cards show a batter who
+hasn't got their eye in, and so on. No counters, tokens or per-over limits. See
+[docs/DESIGN.md](docs/DESIGN.md).
+
 ## Play it
 
 No build step. Serve the folder with any static web server and open it in a browser:
@@ -46,7 +53,7 @@ bookmark or share a link to a particular rules variant.
 - The batter **sees the delivery**, then plays a shot from their hand or the top
   card of the Defensive, Controlled or Attacking pile without looking.
 - Every card has a **score from 1 to 5**.
-  - **Bowling cards** have one result: Dot, Chance or W.
+  - **Bowling cards** have one result: Dot, Chance or W (each bowler has 4 of each).
   - **Batting cards** have two: a win result (runs) in the top-right corner
     (Defensive Dot or 1, Controlled 1-4, Attacking 4 or 6) and a loss result
     (Dot, Chance or W) in the bottom-left, printed upside down.

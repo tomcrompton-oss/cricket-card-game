@@ -210,6 +210,8 @@ test('basic: card data follows the rules (sizes, scores 1-5, results)', () => {
       assert.ok(Number.isInteger(score) && score >= 1 && score <= 5, `${b.name} ${name} score ${score} must be 1-5`);
       assert.ok(['dot', 'chance', 'W'].includes(result), `${b.name} ${name} result ${result}`);
     }
+    const count = (r) => b.cards.filter((c) => c[2] === r).length;
+    assert.deepEqual([count('W'), count('chance'), count('dot')], [4, 4, 4], `${b.name}: a third each of W, chance, dot`);
   }
   const allowedRuns = { defensive: [0, 1], controlled: [1, 2, 3, 4], attacking: [4, 6] };
   for (const p of BATTING_PILES) {
