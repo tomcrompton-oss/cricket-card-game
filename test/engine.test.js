@@ -202,19 +202,19 @@ function rigBall(game, delivery, shot) {
   return game.bat(0);
 }
 
-test('basic: card data follows the rules (sizes, even/odd scores, results)', () => {
+test('basic: card data follows the rules (sizes, scores 1-5, results)', () => {
   assert.equal(BOWLERS.length, 5);
   for (const b of BOWLERS) {
     assert.equal(b.cards.length, 12, `${b.name} has ${b.cards.length} cards`);
     for (const [name, score, result] of b.cards) {
-      assert.ok(score % 2 === 0 && score >= 2 && score <= 10, `${b.name} ${name} score ${score} must be even 2-10`);
+      assert.ok(Number.isInteger(score) && score >= 1 && score <= 5, `${b.name} ${name} score ${score} must be 1-5`);
       assert.ok(['dot', 'chance', 'W'].includes(result), `${b.name} ${name} result ${result}`);
     }
   }
   const allowedRuns = { defensive: [0, 1], controlled: [1, 2, 3, 4], attacking: [4, 6] };
   for (const p of BATTING_PILES) {
     for (const [name, score, win, lose] of p.cards) {
-      assert.ok(score % 2 === 1 && score >= 1 && score <= 9, `${p.name} ${name} score ${score} must be odd 1-9`);
+      assert.ok(Number.isInteger(score) && score >= 1 && score <= 5, `${p.name} ${name} score ${score} must be 1-5`);
       assert.ok(allowedRuns[p.id].includes(win), `${p.name} ${name} win ${win}`);
       assert.ok(['dot', 'chance', 'W'].includes(lose), `${p.name} ${name} lose ${lose}`);
     }
@@ -232,17 +232,39 @@ test('basic: shot wins scores its runs; delivery wins uses the more serious resu
   assert.equal(b.outcome.wicket, true); // the shot's lose result is worse than the dot
 });
 
+test('basic: a draw gives the better result; a loss the worse; the batting card goes upside down for its loss result', () => {
+  const game = new Game({ ruleset: basic, seed: 1 });
+  const c = (d, s) => basic.contest({ delivery: d, shot: s, options: game.options });
+  const wicketBall = { score: 3, result: 'W' };
+  const dotBall = { score: 3, result: 'dot' };
+  const riskyShot = { score: 3, win: 6, lose: 'chance' };
+  const safeShot = { score: 3, win: 1, lose: 'dot' };
+  // Draws: the better of the two
+  assert.deepEqual([c(wicketBall, riskyShot).result, c(wicketBall, riskyShot).card], ['chance', 'shotLoss']);
+  assert.deepEqual([c(dotBall, riskyShot).result, c(dotBall, riskyShot).card], ['dot', 'delivery']);
+  assert.deepEqual([c(dotBall, safeShot).result, c(dotBall, safeShot).card], ['dot', 'shotLoss'], 'same result: batting card');
+  assert.equal(c(dotBall, riskyShot).winner, null);
+  // Losses: the worse of the two
+  const lower = { ...riskyShot, score: 2 };
+  assert.deepEqual([c(dotBall, lower).result, c(dotBall, lower).card], ['chance', 'shotLoss']);
+  assert.deepEqual([c(wicketBall, lower).result, c(wicketBall, lower).card], ['W', 'delivery']);
+  // Wins
+  const higher = { ...riskyShot, score: 4 };
+  assert.deepEqual([c(wicketBall, higher).result, c(wicketBall, higher).card, c(wicketBall, higher).winner], [6, 'shot', 'batter']);
+});
+
 test('basic: a chance draws a fielding card; a catch puts the fielding card in the row', () => {
   for (let seed = 0; seed < 30; seed++) {
     const game = new Game({ ruleset: basic, seed });
     const b = rigBall(game, { name: 'Outswinger', score: 8, result: 'chance' }, { name: 'Block', score: 5, win: 0, lose: 'dot' });
     assert.ok(b.fielding, 'a fielding card was drawn');
+    assert.equal(b.outcome.winner, 'bowler');
     if (b.fielding.result === 'caught') {
       assert.equal(b.outcome.wicket, true);
-      assert.equal(b.outcome.winner, 'fielder');
+      assert.equal(b.outcome.rowCard, 'fielding');
     } else {
       assert.equal(b.outcome.wicket, false);
-      assert.equal(b.outcome.winner, 'bowler');
+      assert.equal(b.outcome.rowCard, 'delivery');
       assert.equal(b.outcome.runs, b.fielding.runs);
     }
   }
@@ -499,7 +521,7 @@ test('squads: after a wicket the next batter is chosen before the next ball', ()
   assert.equal(game.batterAt(inn).number, 2);
 });
 
-test('squads: strengths and weaknesses change scores; equal scores are a dot ball', () => {
+test('squads: strengths and weaknesses change scores; equal scores are a draw', () => {
   const short = { name: 'Bouncer', score: 6, result: 'W', length: 'short', style: 'pace' };
   const full = { name: 'Yorker', score: 6, result: 'W', length: 'full', style: 'pace' };
   const weakShort = { strength: { ...TRAITS.driver }, weakness: { ...TRAITS.shortBall } };
@@ -511,11 +533,11 @@ test('squads: strengths and weaknesses change scores; equal scores are a dot bal
 
   const game = new Game({ ruleset: squads, seed: 5 });
   const shot = { name: 'Hook', score: 7, win: 6, lose: 'chance', pile: 'attacking' };
-  // 6 v 7 - 1 = 6: level
+  // 6 v 7 - 1 = 6: a draw, so the better of W (delivery) and chance (shot's loss result)
   const c = squads.contest({ delivery: short, shot, options: game.options, batter: weakShort, bowler: null });
-  assert.deepEqual([c.winner, c.result, c.d, c.s], [null, 'dot', 6, 6]);
-  const c2 = squads.contest({ delivery: short, shot, options: { ...game.options, tieResult: 'bowler' }, batter: weakShort });
-  assert.equal(c2.winner, 'bowler');
+  assert.deepEqual([c.winner, c.result, c.d, c.s], [null, 'chance', 6, 6]);
+  // Against a full ball the same shot is 7 + 1 = 8 > 6: a win
+  assert.equal(squads.contest({ delivery: full, shot, options: game.options, batter: weakShort }).winner, 'batter');
 });
 
 test('squads: full games finish with random and smart players', async () => {
@@ -633,15 +655,15 @@ test('simulated games with each batter and bowler strategy finish', async () => 
   }
 });
 
-test('smart bowler concedes fewer runs than a random bowler', async () => {
-  const { playGame, smartBatter, smartBowler, randomBowler } = await import('../tools/strategies.js');
-  const avg = (bowler) => {
-    let runs = 0;
-    for (let seed = 0; seed < 40; seed++) {
-      const game = playGame(new Game({ ruleset: basic, seed: `b${seed}` }), { batter: smartBatter, bowler });
-      runs += game.innings[0].runs + game.innings[1].runs;
-    }
-    return runs / 80;
-  };
-  assert.ok(avg(smartBowler) < avg(randomBowler));
+test('smart bowler plays the delivery a smart batter does worst against', async () => {
+  const { smartBowler } = await import('../tools/strategies.js');
+  const game = new Game({ ruleset: basic, seed: 1, options: { allowBlindDraw: false, eyeIn: false } });
+  game.chooseBowler(game.current.bowlers.findIndex((b) => b.id === 'pace'));
+  const inn = game.current;
+  inn.bowlerHand = [
+    { kind: 'delivery', name: 'Half-Volley', score: 1, result: 'dot', bowler: 'pace' },
+    { kind: 'delivery', name: 'Yorker', score: 5, result: 'W', bowler: 'pace' },
+    { kind: 'delivery', name: 'Good Length', score: 3, result: 'dot', bowler: 'pace' },
+  ];
+  assert.deepEqual(smartBowler(game, {}), { type: 'bowl', index: 1 });
 });

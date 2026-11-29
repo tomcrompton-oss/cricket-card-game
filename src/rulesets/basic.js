@@ -6,9 +6,11 @@
 //   card of the bowler's pile unseen.
 // - Batter sees the delivery, then plays a shot from hand or the top card of
 //   a Defensive / Controlled / Attacking pile unseen.
-// - Every card has a score out of 10. The higher score wins.
+// - Every card has a score from 1 to 5. The higher score wins; equal is a draw.
 //     Bowling card: one result (dot / chance / W) if the delivery wins.
-//     Batting card: runs if the shot wins, and a result (dot / chance / W) if it loses.
+//     Batting card: runs if the shot wins (top right), and a loss result (dot /
+//     chance / W, bottom left). Draw: the better of the delivery's result and the
+//     shot's loss result. Delivery higher: the worse of the two.
 //   A "chance" means drawing a fielding card: caught (out), dropped or lands safe.
 // - Batting order: batters 1-5 hold 3 cards (one of each type), all-rounders
 //   6-8 hold 2 and bowlers 9-11 hold 1; the lower order choose which pile
@@ -28,61 +30,75 @@ export function resultLabel(result) {
 
 const SEVERITY = { dot: 0, chance: 1, W: 2 };
 
-/** What happens when the bowler wins, by the loseRule option. */
-export function losingResult(delivery, shot, loseRule) {
-  if (loseRule === 'delivery') return delivery.result;
-  if (loseRule === 'shot') return shot.lose;
-  return SEVERITY[shot.lose] > SEVERITY[delivery.result] ? shot.lose : delivery.result;
+/**
+ * The delivery's result or the shot's loss result, whichever is worse for the
+ * batter (`pick` 'worse') or better ('better'). Returns { result, card } where
+ * card is 'delivery' or 'shotLoss' (the batting card, placed upside down). When
+ * both are the same, the batting card is used.
+ */
+function choose(delivery, shot, pick) {
+  const d = SEVERITY[delivery.result];
+  const s = SEVERITY[shot.lose];
+  const useShot = pick === 'worse' ? s >= d : s <= d;
+  return useShot ? { result: shot.lose, card: 'shotLoss' } : { result: delivery.result, card: 'delivery' };
 }
 
-/** Per-bowler hand sizes from the bowlerHands option, e.g. "5,4,3,2,1". */
-export function bowlerHands(options) {
-  const parts = String(options.bowlerHands || '5,4,3,2,1').split(',').map((x) => Math.max(0, Math.min(12, Number(x) || 0)));
-  return BOWLERS.map((_, i) => parts[i] ?? 3);
+/** What happens when the delivery wins, by the loseRule option (default: the worse result). */
+export function losingResult(delivery, shot, loseRule) {
+  return losingPick(delivery, shot, loseRule).result;
+}
+
+function losingPick(delivery, shot, loseRule) {
+  if (loseRule === 'delivery') return { result: delivery.result, card: 'delivery' };
+  if (loseRule === 'shot') return { result: shot.lose, card: 'shotLoss' };
+  return choose(delivery, shot, 'worse');
 }
 
 /**
  * Compares a delivery and a shot. dMod and sMod adjust the scores (Squads
- * strengths and weaknesses). Returns { winner, result, d, s } where result is
- * runs, 'dot', 'chance' or 'W'. Equal scores use the tieResult option
- * (default: dot ball).
+ * strengths and weaknesses). Returns { winner, result, card, d, s }:
+ *   shot higher:     winner 'batter', the shot's win result (card 'shot')
+ *   equal (a draw):  winner null, the better of the delivery's result and the shot's loss result
+ *   delivery higher: winner 'bowler', the worse of the two (loseRule)
+ * result is runs, 'dot', 'chance' or 'W'; card is the card that goes in the
+ * over row: 'shot', 'shotLoss' (batting card upside down) or 'delivery'.
  */
 export function contest({ delivery, shot, options, dMod = 0, sMod = 0 }) {
   const d = delivery.score + dMod;
   const s = shot.score + sMod;
-  if (d === s) {
-    const tie = options.tieResult || 'dot';
-    if (tie === 'bowler') return { winner: 'bowler', result: losingResult(delivery, shot, options.loseRule), d, s };
-    if (tie === 'batter') return { winner: 'batter', result: shot.win, d, s };
-    return { winner: null, result: 'dot', d, s };
-  }
-  const winner = d > s ? 'bowler' : 'batter';
-  const result = winner === 'batter' ? shot.win : losingResult(delivery, shot, options.loseRule);
-  return { winner, result, d, s };
+  if (s > d) return { winner: 'batter', result: shot.win, card: 'shot', d, s };
+  if (s === d) return { winner: null, ...choose(delivery, shot, 'better'), d, s };
+  return { winner: 'bowler', ...losingPick(delivery, shot, options.loseRule), d, s };
 }
 
 /** Turns a contest into the ball's outcome, drawing a fielding card for a chance. */
 export function resolveContest(c, { delivery, shot, field, dNote = '', sNote = '' }) {
   const score = (base, total, note) => (total === base ? `${base}` : `${base}${note} = ${total}`);
   const vs = `${delivery.name} (${score(delivery.score, c.d, dNote)}) v ${shot.name} (${score(shot.score, c.s, sNote)})`;
-  if (!c.winner && c.result === 'dot') return { runs: 0, winner: null, text: `${vs}: level, dot ball.` };
-  const who = c.winner === 'batter' ? 'batter wins' : 'bowler wins';
+  const who = c.winner === 'batter' ? 'batter wins' : c.winner === 'bowler' ? 'bowler wins' : 'level';
+  const base = { winner: c.winner, rowCard: c.card };
   if (c.result === 'chance') {
     const f = field();
     if (f.result === 'caught') {
-      return { wicket: true, winner: 'fielder', fielding: f, text: `${vs}: ${who}, a chance... ${f.name}! OUT!` };
+      return { wicket: true, winner: c.winner, rowCard: 'fielding', fielding: f, text: `${vs}: ${who}, a chance... ${f.name}! OUT!` };
     }
     const runs = f.runs || 0;
     return {
+      ...base,
       runs,
-      winner: c.winner,
       fielding: f,
       text: `${vs}: ${who}, a chance... ${f.name}${runs ? `, ${runs} run${runs === 1 ? '' : 's'}` : ', dot ball'}.`,
     };
   }
-  if (c.result === 'W') return { wicket: true, winner: c.winner, text: `${vs}: ${who}, WICKET!` };
+  if (c.result === 'W') return { ...base, wicket: true, text: `${vs}: ${who}, WICKET!` };
   const runs = c.result === 'dot' ? 0 : Number(c.result);
-  return { runs, winner: c.winner, text: `${vs}: ${who}, ${runs === 0 ? 'dot ball' : `${runs} run${runs === 1 ? '' : 's'}`}.` };
+  return { ...base, runs, text: `${vs}: ${who}, ${runs === 0 ? 'dot ball' : `${runs} run${runs === 1 ? '' : 's'}`}.` };
+}
+
+/** Per-bowler hand sizes from the bowlerHands option, e.g. "5,4,3,2,1". */
+export function bowlerHands(options) {
+  const parts = String(options.bowlerHands || '5,4,3,2,1').split(',').map((x) => Math.max(0, Math.min(12, Number(x) || 0)));
+  return BOWLERS.map((_, i) => parts[i] ?? 3);
 }
 
 const ROLES = [
@@ -95,7 +111,9 @@ export default {
   id: 'basic',
   name: 'Basic game',
   description:
-    'Pick a bowler each over; the batter sees the delivery and answers. Higher score wins; chances go to a fielding card. Batters, all-rounders and bowlers hold 3, 2 and 1 cards.',
+    'Pick a bowler each over; the batter sees the delivery and answers. Scores 1-5: higher wins, equal is a draw; chances go to a fielding card. Batters, all-rounders and bowlers hold 3, 2 and 1 cards.',
+
+  maxScore: 5,
 
   defaults: {
     format: 'alternate',
@@ -228,14 +246,16 @@ export default {
           Each ball you win lets you hold one more card face up (up to your hand size); otherwise the card you looked at goes back face down.</li>`
             : ''
         }
-        <li>Higher score wins. If the shot wins, its runs are scored. If the delivery wins, the result is ${lose}.
-          Bowling cards have even scores and batting cards odd, so there are no draws.</li>
+        <li>Every card scores 1 to 5. If the shot scores higher, its win result (top right) happens: its runs.
+          If the delivery scores higher, the result is ${lose}.
+          Equal scores are a draw: the batter gets the <b>better</b> of the delivery's result and the shot's loss result.</li>
         <li><b>Chance:</b> draw a fielding card. Caught: out, and the fielding card goes in the over row. Dropped: dot ball. Lands safe: the runs on the card.
           (Fielding pack: ${fieldCounts[0]} caught, ${fieldCounts[1]} dropped, ${fieldCounts[2]} lands safe.)</li>
         <li><b>Batting order:</b> batters (No. 1-5) hold ${options.battersHand} cards and replace each card from the same pile;
           all-rounders (No. 6-8) hold ${options.allroundersHand} and bowlers (No. 9-11) hold ${options.bowlersHand},
           choosing which pile to draw from after each ball. When a new batter holds fewer cards, the player chooses which to throw away.</li>
-        <li>The winning card is laid in the over's row; six cards make the over.</li>
+        <li>The card whose result happened is laid in the over's row; six cards make the over. A batting card that gave its
+          loss result goes in upside down, so its bottom-left result reads the right way up.</li>
       </ol>
       <p><b>Bowlers</b> (name, score, <b>W</b> wicket, <b>C</b> chance, otherwise dot):</p>
       <div class="table-scroll"><table class="rules-table"><tbody>${bowlerRows}</tbody></table></div>

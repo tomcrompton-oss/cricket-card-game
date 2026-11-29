@@ -725,7 +725,9 @@ export class Game {
       runs: raw.runs || 0,
       wicket: !!raw.wicket,
       extra: raw.extra || null, // e.g. 'wide' or 'no-ball': not a legal ball
-      winner: raw.winner || null, // 'bowler' | 'batter' | 'fielder' | null: whose card goes in the over row
+      winner: raw.winner || null, // 'bowler' | 'batter' | null (a draw)
+      // Card laid in the over row: 'shot', 'shotLoss' (batting card upside down), 'delivery' or 'fielding'.
+      rowCard: raw.rowCard || { batter: 'shot', bowler: 'delivery', fielder: 'fielding' }[raw.winner] || null,
       text: raw.text || '',
     };
 

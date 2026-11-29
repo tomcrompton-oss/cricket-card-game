@@ -11,7 +11,7 @@
 //   their hand size.
 // - Strengths and weaknesses change a card's score by +1 / -1, by delivery
 //   length (full / good / short), pace or spin, or the type of shot.
-//   Equal scores are a dot ball (tieResult setting).
+//   Equal scores are a draw, as in the Basic game.
 //
 // Everything else (results, chances and fielding, eye in, no bowler refills)
 // is the Basic game's.
@@ -88,20 +88,7 @@ export default {
   defaults: { ...basic.defaults },
   hideOptions: ['bowlerHandSize', 'bowlerHands', 'battersHand', 'allroundersHand', 'bowlersHand'],
 
-  options: [
-    ...basic.options,
-    {
-      key: 'tieResult',
-      label: 'When scores are equal (strengths and weaknesses can make them equal)',
-      type: 'select',
-      default: 'dot',
-      choices: [
-        { value: 'dot', label: 'Dot ball' },
-        { value: 'bowler', label: 'The delivery wins' },
-        { value: 'batter', label: 'The shot wins' },
-      ],
-    },
-  ],
+  options: [...basic.options],
 
   /** Deals each side 6 batters, 2 all-rounders and 3 bowlers at random. */
   buildSquads(options, rng) {
@@ -187,7 +174,7 @@ export default {
         <li><b>Bowling:</b> the 3 bowlers and 2 all-rounders bowl, ${options.maxOversPerBowler} overs each. Bowling type sets the
           delivery pile (every bowler has their own); bowling score is their hand size. Deliveries show their length.</li>
         <li><b>Strengths and weaknesses</b> add or take 1 from a card's score: by length (full, good, short), pace or spin,
-          or (bowlers) the type of shot. Equal scores: ${{ dot: 'dot ball', bowler: 'the delivery wins', batter: 'the shot wins' }[options.tieResult]}.</li>
+          or (bowlers) the type of shot.</li>
       </ol>
       ${basic.rulesHtml.call(this, { ...options, bowlerHands: '' })
         .replace(/<li>Each over the bowling player picks a bowler[\s\S]*?<\/li>/, '')

@@ -75,8 +75,11 @@ Either side:
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.
-- Unseen draws were played on ~57% of balls by the smart batter when it could
-  see the delivery; consider giving them a cost.
+- Unseen draws should be a last resort, but the smart batter plays them on
+  ~75% of balls (1-5 scores, Basic game). Options: a cost per unseen draw, a
+  limit per over, or making pile averages weaker than a decent hand card.
+- With no bowler refills and hands of 5 or fewer, every hand card gets bowled
+  in the over, so a bowler's only real choice is the order (and which bowler).
 
 ## Suggested order
 

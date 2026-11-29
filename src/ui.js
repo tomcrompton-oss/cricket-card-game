@@ -193,13 +193,14 @@ function cornerClass(label) {
 /** The card that won the ball, laid in the over row. Falls back to a plain result slot. */
 function rowSlot(ball) {
   const label = resultLabel(ball.outcome);
-  const winner = { batter: ball.shot, bowler: ball.delivery, fielder: ball.fielding }[ball.outcome.winner] || null;
+  const rc = ball.outcome.rowCard;
+  const winner = { shot: ball.shot, shotLoss: ball.shot, delivery: ball.delivery, fielding: ball.fielding }[rc] || null;
   if (!winner) {
     return `<div class="mini-card plain" title="${esc(ball.outcome.text)}">
       <span class="corner ${cornerClass(label)}">${esc(label)}</span></div>`;
   }
   const style = winner.color ? ` style="--card-color:${esc(winner.color)}"` : '';
-  return `<div class="mini-card ${winner.kind}"${style} title="${esc(ball.outcome.text)}">
+  return `<div class="mini-card ${winner.kind} ${rc === 'shotLoss' ? 'upside-down' : ''}"${style} title="${esc(ball.outcome.text)}${rc === 'shotLoss' ? ' (batting card upside down: its loss result)' : ''}">
     <span class="corner ${cornerClass(label)}">${esc(label)}</span>
     <span class="mini-name">${esc(winner.name)}</span>
     ${winner.score != null ? `<span class="mini-score">${esc(winner.score)}</span>` : ''}</div>`;
@@ -273,12 +274,13 @@ function card(c, { button = false, index = -1, attrs = '', extraClass = '' } = {
   const cls = `card ${c.kind} ${c.category || ''} ${c.color ? 'colored' : ''} ${extraClass}`;
   const corner = c.corner ? `<span class="corner ${cornerClass(c.corner)}">${esc(c.corner)}</span>` : '';
   const text = c.text && c.text !== kind ? `<span class="text">${esc(c.text)}</span>` : '';
-  const score = c.score != null ? `<span class="card-score">${esc(c.score)}<small>/10</small></span>` : '';
+  const score = c.score != null ? `<span class="card-score">${esc(c.score)}<small>/${game.ruleset.maxScore || 10}</small></span>` : '';
+  // A batting card's loss result sits bottom left, upside down, so the card can be laid in the scorecard either way up.
   const lose = c.cornerLose
-    ? `<span class="lose"><small>if beaten</small><span class="corner ${cornerClass(c.cornerLose)}">${esc(c.cornerLose)}</span></span>`
+    ? `<span class="lose" title="Loss result"><span class="corner ${cornerClass(c.cornerLose)}">${esc(c.cornerLose)}</span><small>loss</small></span>`
     : '';
   const inner = `<span class="card-top"><span class="kind">${esc(kind)}</span>${corner}</span>
-    <span class="name">${esc(c.name)}</span>${text}<span class="card-bottom">${score}${lose}</span>`;
+    <span class="name">${esc(c.name)}</span>${text}<span class="card-bottom">${lose}${score}</span>`;
   return button
     ? `<button class="${cls}" ${index >= 0 ? `data-card="${index}"` : ''} ${attrs}${style}>${inner}</button>`
     : `<div class="${cls}"${style}>${inner}</div>`;
@@ -316,7 +318,7 @@ function playArea() {
 
   if (ui.showResult && game.lastBall) {
     const b = game.lastBall;
-    const w = b.outcome.winner;
+    const rc = b.outcome.rowCard;
     let next = 'Next ball';
     if (game.phase === 'chooseBowler') next = 'Next over';
     if (b.switched) next = `Swap sides: ${game.batterName} to bat`;
@@ -326,13 +328,13 @@ function playArea() {
     return `
       <h2>Ball ${esc(b.over)}</h2>
       <div class="reveal">
-        <div class="reveal-slot">${card(b.delivery, { extraClass: w === 'bowler' ? 'won' : 'lost' })}${tag(b.deliveryBlind)}</div>
+        <div class="reveal-slot">${card(b.delivery, { extraClass: rc === 'delivery' ? 'won' : 'lost' })}${tag(b.deliveryBlind)}</div>
         <span class="vs">vs</span>
-        <div class="reveal-slot">${card(b.shot, { extraClass: w === 'batter' ? 'won' : 'lost' })}${tag(b.shotBlind)}</div>
+        <div class="reveal-slot">${card(b.shot, { extraClass: rc === 'shot' ? 'won' : rc === 'shotLoss' ? 'won upside-down' : 'lost' })}${tag(b.shotBlind)}</div>
         ${
           b.fielding
             ? `<span class="vs">chance</span>
-               <div class="reveal-slot">${card(b.fielding, { extraClass: w === 'fielder' ? 'won' : '' })}<span class="blind-tag">fielding card</span></div>`
+               <div class="reveal-slot">${card(b.fielding, { extraClass: rc === 'fielding' ? 'won' : '' })}<span class="blind-tag">fielding card</span></div>`
             : ''
         }
       </div>

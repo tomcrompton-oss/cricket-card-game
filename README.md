@@ -45,12 +45,14 @@ bookmark or share a link to a particular rules variant.
   bowler's pile, unseen.
 - The batter **sees the delivery**, then plays a shot from their hand or the top
   card of the Defensive, Controlled or Attacking pile without looking.
-- Every card has a **score out of 10**; the higher score wins. Bowling scores are
-  even and batting scores odd, so there are no draws.
-  - **Bowling cards** have one result, used if the delivery wins: Dot, Chance or W.
-  - **Batting cards** have two: runs if the shot wins (Defensive Dot or 1,
-    Controlled 1-4, Attacking 4 or 6), and Dot, Chance or W if it loses. When the
-    delivery wins, the more serious of the two results happens (a setting).
+- Every card has a **score from 1 to 5**.
+  - **Bowling cards** have one result: Dot, Chance or W.
+  - **Batting cards** have two: a win result (runs) in the top-right corner
+    (Defensive Dot or 1, Controlled 1-4, Attacking 4 or 6) and a loss result
+    (Dot, Chance or W) in the bottom-left, printed upside down.
+  - **Shot higher:** the shot's win result. **Draw:** the *better* of the
+    delivery's result and the shot's loss result. **Delivery higher:** the
+    *worse* of the two (a setting).
   - **Chance:** draw a card from the **fielding pack**: caught (out, and the
     fielding card goes in the over row), dropped (dot ball) or lands safe (1 or 2 runs).
 - **Getting your eye in:** a new batter's cards start face down (type visible,
@@ -61,8 +63,10 @@ bookmark or share a link to a particular rules variant.
   replace each card from the same pile. All-rounders (No. 6-8) hold 2 and
   bowlers (No. 9-11) hold 1; they choose which pile to draw from after each
   ball, and throw cards away when a new batter holds fewer.
-- The winning card is laid in the over's row. Six cards make an over and read
-  like a scorecard line. The scorecard panel keeps every over.
+- The card whose result happened is laid in the over's row; a batting card that
+  gave its loss result goes in upside down, so that result reads the right way
+  up. Six cards make an over and read like a scorecard line. The scorecard
+  panel keeps every over.
 
 ### Squads (players deck)
 
@@ -82,7 +86,7 @@ The Basic game, with teams of players:
   card's score: by delivery length (full / good / short, now shown on each
   delivery), pace or spin, or (bowlers) the type of shot. Batters have batting
   traits, bowlers bowling traits, and all-rounders one of each. Equal scores
-  are a dot ball (a setting).
+  are a draw, as in the Basic game.
 
 The players deck is placeholder data (made-up names) in
 [`src/rulesets/squads-cards.js`](src/rulesets/squads-cards.js).

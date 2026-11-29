@@ -318,8 +318,13 @@ button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; 
 /* Shot cards: the "if beaten" result next to the score */
 .card-bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 0.3rem; }
 .card-bottom .card-score { margin-top: 0; }
-.lose { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; }
+.lose { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; transform: rotate(180deg); }
 .lose small { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.upside-down { transform: rotate(180deg); }
+.card.upside-down { transform: rotate(180deg); }
+/* Upside-down mini card: the loss result is printed bottom left and upside down,
+   so once the card is turned it reads the right way up in the top right. */
+.mini-card.upside-down .corner { order: 3; margin-top: auto; align-self: flex-start; transform: rotate(180deg); }
 .corner.chance { background: var(--notice-bg); color: var(--ink); border: 1px dashed var(--notice-border); }
 .card.fielding { border-color: var(--muted); border-style: dashed; }
 .card.fielding .kind { color: var(--muted); }
@@ -331,3 +336,5 @@ button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; 
 .player-card { min-height: 12rem; width: 11rem; }
 .player-card .text { font-size: 0.78rem; }
 .traits { font-weight: 400; font-size: 0.85rem; }
+.mini-card.upside-down .mini-name { margin-top: 1.3rem; }
+.mini-card.upside-down .mini-score { left: auto; right: 0.35rem; }
