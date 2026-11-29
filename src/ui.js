@@ -543,7 +543,18 @@ app.addEventListener('click', (e) => {
         startGame(lastSetup);
         return;
       case 'quit':
-        if (!confirm('Abandon this match?')) return;
+        // Two-step confirm in the page itself (browser confirm dialogs are blocked in some hosts).
+        if (target.dataset.armed !== 'yes') {
+          target.dataset.armed = 'yes';
+          target.textContent = 'Tap again to abandon the match';
+          setTimeout(() => {
+            if (target.isConnected) {
+              target.dataset.armed = '';
+              target.textContent = 'Abandon match';
+            }
+          }, 4000);
+          return;
+        }
         renderSetup();
         return;
       case 'setup':
