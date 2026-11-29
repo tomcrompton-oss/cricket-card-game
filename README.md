@@ -33,7 +33,8 @@ bookmark or share a link to a particular rules variant.
 
 ### Basic game
 
-- 10 overs a side. Five bowlers, each with its own colour and 12 delivery
+- 10 overs a side, and **the sides swap batting and bowling after every over**
+  (set "Match format" to "One innings each" for a traditional match). Five bowlers, each with its own colour and 12 delivery
   cards: Pace, Swing, Seam, Off Spinner, Leg Spinner. That's 2 overs per bowler.
 - Each over, the bowling player picks a bowler (never the same bowler two overs
   in a row) and draws 3 cards from that bowler's pile. Each ball they play a

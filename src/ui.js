@@ -125,24 +125,33 @@ function render() {
     <div class="actions"><button class="secondary" data-action="quit">Abandon match</button></div>`;
 }
 
+/** The innings on screen: while a ball's result is showing, the innings that ball was in. */
+function viewInnings() {
+  return ui.showResult && game.lastBall ? game.innings[game.lastBall.innings] : game.current;
+}
+
 function scoreboard() {
-  const inn = game.current;
-  const target = game.target;
-  const first = game.innings.length === 2 ? game.innings[0] : null;
-  const cb = game.currentBowler;
-  let sub = `${game.batterName} batting · ${game.bowlerName} bowling${cb ? ` (${cb.name})` : ''} · ${oversText(inn.balls)} / ${game.options.overs} overs`;
-  if (target != null && game.phase !== 'gameOver') {
-    const need = target - inn.runs;
+  const inn = viewInnings();
+  const other = game.innings.find((i) => i !== inn) || null;
+  const batter = game.players[inn.battingPlayer];
+  const bowler = game.players[inn.bowlingPlayer];
+  const cb = inn.currentBowler != null ? inn.bowlers[inn.currentBowler] : null;
+  let sub = `${batter} batting · ${bowler} bowling${cb ? ` (${cb.name})` : ''} · ${oversText(inn.balls)} / ${game.options.overs} overs`;
+  if (other && other.done && game.phase !== 'gameOver') {
+    const need = other.runs + 1 - inn.runs;
     const ballsLeft = game.options.overs * 6 - inn.balls;
     if (need > 0) sub += ` · Need ${need} from ${ballsLeft} ball${ballsLeft === 1 ? '' : 's'}`;
   }
+  const otherLine = other
+    ? `${esc(game.players[other.battingPlayer])} ${other.runs}/${other.wickets} (${oversText(other.balls)}${other.done ? ', finished' : ''})`
+    : '';
   return `
     <div class="scoreboard">
       <div>
-        <div class="score">${esc(game.batterName)} ${inn.runs}/${inn.wickets}</div>
+        <div class="score">${esc(batter)} ${inn.runs}/${inn.wickets}</div>
         <div class="sub">${esc(sub)}</div>
       </div>
-      ${first ? `<div class="sub">1st innings: ${esc(game.players[first.battingPlayer])} ${first.runs}/${first.wickets} (${oversText(first.balls)})</div>` : ''}
+      ${other && (game.alternate || other.done) ? `<div class="sub other-score">${game.alternate ? '' : '1st innings: '}${otherLine}</div>` : ''}
     </div>`;
 }
 
@@ -204,20 +213,20 @@ function overTotals(over) {
 
 function overRowPanel() {
   if (game.phase === 'gameOver' && !ui.showResult) return '';
-  const inn = game.current;
+  const inn = viewInnings();
   const overs = oversOf(inn);
   const completedOvers = Math.floor(inn.balls / 6);
   // While a just-finished over's last result is on screen, keep showing that over.
   const showing = ui.showResult && inn.balls % 6 === 0 && inn.balls > 0 ? completedOvers - 1 : completedOvers;
   if (showing >= game.options.overs) return '';
   const over = overs[showing] || null;
-  const cb = game.currentBowler;
+  const cb = inn.currentBowler != null ? inn.bowlers[inn.currentBowler] : null;
   const bowlerName = over?.bowler || cb?.name;
   const color = inn.bowlers?.find((b) => b.name === bowlerName)?.color;
   return `
     <section class="panel over-panel">
       <div class="over-head">
-        <h2>Over ${showing + 1}${bowlerName ? ` · <span class="swatch" style="background:${esc(color || '#999')}"></span>${esc(bowlerName)}` : ''}</h2>
+        <h2>${game.alternate ? `${esc(game.players[inn.battingPlayer])} · ` : ''}Over ${showing + 1}${bowlerName ? ` · <span class="swatch" style="background:${esc(color || '#999')}"></span>${esc(bowlerName)}` : ''}</h2>
         ${over ? `<span class="muted">${overTotals(over)}</span>` : ''}
       </div>
       ${overRow(over)}
@@ -276,7 +285,7 @@ function bowlerFigures(b) {
 }
 
 function bowlingFiguresPanel() {
-  const inn = game.current;
+  const inn = viewInnings();
   if (!inn.bowlers) return '';
   const rows = inn.bowlers
     .map(
@@ -284,7 +293,7 @@ function bowlingFiguresPanel() {
         <td>${bowlerFigures(b)}</td><td>${b.deck.drawPile.length + (b.index === inn.currentBowler ? inn.bowlerHand.length : 0)}</td></tr>`,
     )
     .join('');
-  return `<section class="panel"><details><summary>Bowling figures: ${esc(game.bowlerName)}</summary>
+  return `<section class="panel"><details><summary>Bowling figures: ${esc(game.players[inn.bowlingPlayer])}</summary>
     <table class="rules-table"><thead><tr><th>Bowler</th><th>O-R-W</th><th>Cards left</th></tr></thead><tbody>${rows}</tbody></table>
     </details></section>`;
 }
@@ -297,6 +306,7 @@ function playArea() {
     const w = b.outcome.winner;
     let next = 'Next ball';
     if (game.phase === 'chooseBowler') next = 'Next over';
+    if (b.switched) next = `Swap sides: ${game.batterName} to bat`;
     if (game.phase === 'inningsOver') next = 'End of innings';
     if (game.phase === 'gameOver') next = 'See result';
     const tag = (blind) => (blind ? '<span class="blind-tag">played unseen</span>' : '');
@@ -308,6 +318,7 @@ function playArea() {
         <div class="reveal-slot">${card(b.shot, { extraClass: w === 'bowler' ? 'lost' : w === 'batter' ? 'won' : '' })}${tag(b.shotBlind)}</div>
       </div>
       <p class="outcome ${b.outcome.wicket ? 'w' : ''}">${esc(b.outcome.text)}</p>
+      ${endNotice(b)}
       <div class="actions"><button data-action="continue">${next}</button></div>`;
   }
 
@@ -435,6 +446,27 @@ function playArea() {
       .map((c, i) => card(c, { button: true, index: i, extraClass: ui.selectedShot === i ? 'selected' : '' }))
       .join('')}</div>
     ${pileButtons ? `<div class="hand piles">${pileButtons}</div>` : ''}`;
+}
+
+/** Explains innings ends and side swaps after a ball. */
+function endNotice(ball) {
+  const inn = game.innings[ball.innings];
+  const name = game.players[inn.battingPlayer];
+  const notes = [];
+  const justFinished = inn.done && inn.log[inn.log.length - 1] === ball;
+  if (justFinished) {
+    const how = inn.chased ? 'reach their target' : inn.wickets >= game.options.wickets ? 'are all out' : 'have used all their overs';
+    notes.push(`${name} ${how}: ${inn.runs}/${inn.wickets}.`);
+  }
+  if (ball.switched) {
+    const other = game.current;
+    notes.push(
+      `End of the over. ${game.players[other.battingPlayer]} bats next${other.balls ? ` (${other.runs}/${other.wickets} after ${oversText(other.balls)})` : ''}.`,
+    );
+  } else if (game.alternate && justFinished && game.phase !== 'gameOver') {
+    notes.push(`${game.batterName} keeps batting.`);
+  }
+  return notes.length ? `<p class="notice">${notes.map(esc).join(' ')}</p>` : '';
 }
 
 function ballLog() {

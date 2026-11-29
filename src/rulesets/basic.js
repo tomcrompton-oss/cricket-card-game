@@ -26,6 +26,7 @@ export default {
     'Pick a bowler each over. Play a card from hand or draw one unseen. Higher score out of 10 wins and its corner result happens.',
 
   defaults: {
+    format: 'alternate',
     overs: 10,
     wickets: 10,
     handSize: 3,

@@ -196,7 +196,7 @@ test('basic: higher score wins and the winning card decides the result', () => {
 
 test('basic: 10 overs, 2 per bowler, never consecutive, every delivery bowled once', () => {
   for (let seed = 0; seed < 100; seed++) {
-    const game = new Game({ ruleset: basic, seed });
+    const game = new Game({ ruleset: basic, seed, options: { format: 'innings' } });
     assert.equal(game.options.overs, 10);
     assert.equal(game.current.batterHand.length, 3);
     const order = playRandom(game, { until: ['inningsOver'] });
@@ -231,7 +231,7 @@ test('basic: bowler draws a hand of 3 from their own pile and refills it', () =>
 });
 
 test('basic: unplayed cards go back to the bowler at the end of the over', () => {
-  const game = new Game({ ruleset: basic, seed: 3, options: { wickets: 10 } });
+  const game = new Game({ ruleset: basic, seed: 3, options: { wickets: 10, format: 'innings' } });
   game.chooseBowler(game.availableBowlers()[0]);
   const bowler = game.currentBowler;
   while (game.phase !== 'chooseBowler' && game.phase !== 'inningsOver') {
@@ -263,6 +263,62 @@ test('basic: every ball has a winner (no draws)', () => {
     const game = new Game({ ruleset: basic, seed });
     playRandom(game);
     for (const inn of game.innings) for (const b of inn.log) assert.ok(['bowler', 'batter'].includes(b.outcome.winner));
+  }
+});
+
+// ------------------------------------------------- alternate overs ----
+
+test('alternate: sides swap batting every over', () => {
+  const game = new Game({ ruleset: stubRuleset({ runs: 1 }), options: { format: 'alternate', overs: 2 }, players: ['A', 'B'] });
+  const batters = [];
+  for (let i = 0; i < 24; i++) {
+    if (i % 6 === 0) batters.push(game.batterName);
+    playBall(game);
+  }
+  assert.deepEqual(batters, ['A', 'B', 'A', 'B']);
+  assert.equal(game.phase, 'gameOver');
+  assert.equal(game.result.text, 'Match tied');
+});
+
+test('alternate: when one side is all out the other bats on and wins by passing the total', () => {
+  // A loses every wicket in its first over (3 wickets); B scores 1 a ball.
+  const game = new Game({
+    ruleset: stubRuleset(() => (game.batterName === 'A' ? { wicket: true } : { runs: 1 })),
+    options: { format: 'alternate', overs: 5, wickets: 3 },
+    players: ['A', 'B'],
+  });
+  for (let i = 0; i < 3; i++) playBall(game);
+  assert.equal(game.innings[0].done, true);
+  assert.equal(game.batterName, 'B'); // swapped straight away
+  playBall(game);
+  assert.equal(game.phase, 'gameOver');
+  assert.equal(game.result.text, 'B won by 3 wickets');
+});
+
+test('alternate: if the side still batting is already ahead when the other finishes, it wins', () => {
+  // A scores 2 a ball; B gets out every ball (1 wicket per innings).
+  const game = new Game({
+    ruleset: stubRuleset(() => (game.batterName === 'A' ? { runs: 2 } : { wicket: true })),
+    options: { format: 'alternate', overs: 2, wickets: 1 },
+    players: ['A', 'B'],
+  });
+  for (let i = 0; i < 6; i++) playBall(game); // A's first over: 12
+  playBall(game); // B out first ball for 0: A is already ahead, so A wins
+  assert.equal(game.phase, 'gameOver');
+  assert.equal(game.result.text, 'A won by 1 wicket'); // A still had its 1 wicket in hand
+});
+
+test('alternate: basic game plays 20 overs with each side keeping its own bowlers', () => {
+  for (let seed = 0; seed < 50; seed++) {
+    const game = new Game({ ruleset: basic, seed, options: { wickets: 10 } });
+    assert.equal(game.options.format, 'alternate');
+    playRandom(game);
+    for (const inn of game.innings) {
+      for (const b of inn.bowlers) assert.ok(b.overs <= 2);
+      const bowled = inn.log.map((x) => x.delivery.uid);
+      assert.equal(new Set(bowled).size, bowled.length);
+    }
+    assert.ok(game.result.text);
   }
 });
 

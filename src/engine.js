@@ -26,6 +26,16 @@ import { createRng, shuffle } from './rng.js';
 
 /** Options every ruleset gets. Rulesets can add their own on top. */
 export const COMMON_OPTIONS = [
+  {
+    key: 'format',
+    label: 'Match format',
+    type: 'select',
+    default: 'innings',
+    choices: [
+      { value: 'innings', label: 'One innings each (Player 1 bats all their overs first)' },
+      { value: 'alternate', label: 'Sides swap batting and bowling every over' },
+    ],
+  },
   { key: 'overs', label: 'Overs per innings', type: 'number', default: 2, min: 1, max: 50 },
   { key: 'wickets', label: 'Wickets per innings', type: 'number', default: 5, min: 1, max: 10 },
   { key: 'handSize', label: 'Batting hand size', type: 'number', default: 5, min: 1, max: 12 },
@@ -175,8 +185,14 @@ export function canCompleteOvers(remaining, last, oversLeft, memo = new Map()) {
  *   'chooseBowler' - (bowlers mode) bowling player picks the bowler for this over
  *   'bowl'         - bowling player chooses a delivery: bowl(i) or bowlBlind()
  *   'bat'          - batting player chooses a shot: bat(i, {refillPile}) or batBlind(pile)
- *   'inningsOver'  - first innings finished; call nextInnings()
+ *   'inningsOver'  - (format 'innings') first innings finished; call nextInnings()
  *   'gameOver'     - see game.result
+ *
+ * Formats:
+ *   'innings'   - Player 1 bats their whole innings, then Player 2.
+ *   'alternate' - both innings run side by side; the sides swap batting and
+ *                 bowling after every over. A side that is finished (all out
+ *                 or out of overs) drops out and the other keeps batting.
  */
 export class Game {
   constructor({ ruleset, options = {}, players = ['Player 1', 'Player 2'], seed = Date.now() }) {
@@ -188,7 +204,17 @@ export class Game {
     this.innings = [];
     this.result = null;
     this.lastBall = null;
+    this.currentIndex = 0;
     this.startInnings(0);
+    if (this.alternate) {
+      this.startInnings(1);
+      this.currentIndex = 0;
+      this.phase = this.usesBowlers ? 'chooseBowler' : 'bowl';
+    }
+  }
+
+  get alternate() {
+    return this.options.format === 'alternate';
   }
 
   get usesBowlers() {
@@ -200,12 +226,18 @@ export class Game {
   }
 
   get current() {
-    return this.innings[this.innings.length - 1];
+    return this.innings[this.currentIndex];
   }
 
-  /** Runs needed to win in the second innings, or null in the first. */
+  /** The other side's innings (format 'alternate', or the 1st innings during the 2nd). */
+  get otherInnings() {
+    return this.innings.find((i) => i !== this.current) || null;
+  }
+
+  /** Runs needed to win, once the other side has finished batting; otherwise null. */
   get target() {
-    return this.innings.length === 2 ? this.innings[0].runs + 1 : null;
+    const other = this.otherInnings;
+    return other && other.done ? other.runs + 1 : null;
   }
 
   get bowlerName() {
@@ -226,6 +258,8 @@ export class Game {
     const { options, rng, ruleset } = this;
     const inn = {
       number: this.innings.length + 1,
+      done: false,
+      chased: false, // finished by passing the other side's total
       battingPlayer,
       bowlingPlayer: 1 - battingPlayer,
       runs: 0,
@@ -243,6 +277,7 @@ export class Game {
       lastOverBowler: null,
     };
     this.innings.push(inn);
+    this.currentIndex = this.innings.length - 1;
     this.pendingDelivery = null;
     this.pendingDeliveryBlind = false;
 
@@ -442,6 +477,8 @@ export class Game {
     }
 
     const ball = {
+      innings: this.currentIndex,
+      switched: false, // set if the sides swapped after this ball
       over: ballLabel(inn.balls, legal),
       bowler: bowler ? bowler.name : null,
       delivery,
@@ -497,22 +534,38 @@ export class Game {
 
   checkEndOfInnings(overComplete) {
     const inn = this.current;
+    const other = this.otherInnings;
     const { overs, wickets } = this.options;
-    const target = this.target;
-    const done =
-      inn.wickets >= wickets ||
-      inn.balls >= overs * 6 ||
-      (target != null && inn.runs >= target);
-    if (!done) {
-      this.phase = this.usesBowlers && overComplete ? 'chooseBowler' : 'bowl';
-      return;
+    if (other && other.done && inn.runs > other.runs) {
+      inn.done = true;
+      inn.chased = true;
     }
-    if (this.innings.length === 1) {
-      this.phase = 'inningsOver';
-    } else {
+    if (inn.wickets >= wickets || inn.balls >= overs * 6) inn.done = true;
+    // If this side has just finished and the other is already ahead, the other has won.
+    if (inn.done && other && !other.done && other.runs > inn.runs) {
+      other.done = true;
+      other.chased = true;
+    }
+
+    if (inn.done && (!other || other.done) && (this.alternate || this.innings.length === 2)) {
       this.phase = 'gameOver';
       this.result = this.computeResult();
+      return;
     }
+
+    if (!this.alternate) {
+      if (inn.done) this.phase = 'inningsOver';
+      else this.phase = this.usesBowlers && overComplete ? 'chooseBowler' : 'bowl';
+      return;
+    }
+
+    // Alternate format: swap sides after every over, unless the other side has finished.
+    const swap = (overComplete || inn.done) && !other.done;
+    if (swap) {
+      this.currentIndex = this.innings.indexOf(other);
+      this.lastBall.switched = true;
+    }
+    this.phase = this.usesBowlers && (swap || overComplete) ? 'chooseBowler' : 'bowl';
   }
 
   nextInnings() {
@@ -521,24 +574,18 @@ export class Game {
   }
 
   computeResult() {
-    const [first, second] = this.innings;
-    const target = first.runs + 1;
-    if (second.runs >= target) {
-      const left = this.options.wickets - second.wickets;
-      return {
-        winner: second.battingPlayer,
-        margin: `${left} wicket${left === 1 ? '' : 's'}`,
-        text: `${this.players[second.battingPlayer]} won by ${left} wicket${left === 1 ? '' : 's'}`,
-      };
+    const [a, b] = this.innings;
+    if (a.runs === b.runs) return { winner: null, margin: null, text: 'Match tied' };
+    const [win, lose] = a.runs > b.runs ? [a, b] : [b, a];
+    const name = this.players[win.battingPlayer];
+    let margin;
+    if (win.chased) {
+      const left = this.options.wickets - win.wickets;
+      margin = `${left} wicket${left === 1 ? '' : 's'}`;
+    } else {
+      const by = win.runs - lose.runs;
+      margin = `${by} run${by === 1 ? '' : 's'}`;
     }
-    if (second.runs === first.runs) {
-      return { winner: null, margin: null, text: 'Match tied' };
-    }
-    const by = first.runs - second.runs;
-    return {
-      winner: first.battingPlayer,
-      margin: `${by} run${by === 1 ? '' : 's'}`,
-      text: `${this.players[first.battingPlayer]} won by ${by} run${by === 1 ? '' : 's'}`,
-    };
+    return { winner: win.battingPlayer, margin, text: `${name} won by ${margin}` };
   }
 }

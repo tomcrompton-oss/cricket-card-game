@@ -270,3 +270,6 @@ button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; 
   .mini-score { position: static; font-size: 0.8rem; text-align: center; }
   .mini-card:not(.plain) { justify-content: space-between; }
 }
+
+.notice { background: #fdf6e3; border: 1px solid #f0e0b0; border-radius: 8px; padding: 0.5rem 0.75rem; font-weight: 600; }
+.other-score { font-size: 1rem; font-weight: 600; text-align: right; }
