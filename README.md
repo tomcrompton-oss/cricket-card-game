@@ -50,8 +50,12 @@ bookmark or share a link to a particular rules variant.
   Spinner 2, Leg Spinner 1 (a setting). Played cards are **not replaced during
   the over**: once the hand is empty, deliveries come from the top of the
   bowler's pile, unseen.
-- The batter **sees the delivery**, then plays a shot from their hand or the top
-  card of the Defensive, Controlled or Attacking pile without looking.
+- The batter **sees the delivery**, then has exactly **three choices, one per shot
+  type** (Defensive, Controlled, Attacking): their card of that type, or, if
+  they don't hold one, the top card of that pile unseen. A batter holding all
+  three types never plays blind; a 1-card tail-ender sees one choice and has two
+  unseen. (Player special rules, like a "+1 Defensive card", are the only
+  exceptions.)
 - Every card has a **score from 1 to 5**.
   - **Bowling cards** have one result: Dot, Chance or W (each bowler has 4 of each).
   - **Batting cards** have two: a win result (runs) in the top-right corner
@@ -108,7 +112,8 @@ See [docs/RULESETS.md](docs/RULESETS.md) for how to add or change a ruleset.
 
 Plays thousands of computer-vs-computer games and reports typical scores,
 wickets and win rates. It's a quick way to see whether a rules change makes the
-game too high- or low-scoring. Batters and bowlers can be `random` or `smart`.
+game too high- or low-scoring, with batting and bowling averages by role.
+Batters and bowlers can be `random` or `smart`.
 The smart batter looks at the delivery and plays whichever card (or unseen pile
 draw) gives the most runs on average, avoiding wickets. The smart bowler sees
 only what a bowler at the table sees (the colours of the batter's cards and
@@ -120,7 +125,7 @@ node tools/simulate.js
 ```
 
 ```bash
-node tools/simulate.js basic batter=smart bowler=smart games=5000 eyeIn=false
+node tools/simulate.js squads batter=smart bowler=smart games=5000
 ```
 
 ## Tests

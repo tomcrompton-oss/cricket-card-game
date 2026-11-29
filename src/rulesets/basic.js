@@ -124,6 +124,7 @@ export default {
     allowBlindDraw: true,
     bowlerCardVisible: true,
     eyeIn: true,
+    threeChoices: true,
   },
 
   // Each bowler has their own hand size (bowlerHands below).
@@ -172,7 +173,7 @@ export default {
         color: b.color,
         handSize: hands[i],
         text: `Hand of ${hands[i]} · ${count('W')} wicket, ${count('chance')} chance cards`,
-        cards: b.cards.map(([name, score, result]) => ({ name, score, result, corner: resultLabel(result) })),
+        cards: b.cards.map(([name, score, result]) => ({ name, score, result, type: b.id, corner: resultLabel(result) })),
       };
     });
   },

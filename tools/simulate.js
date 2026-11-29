@@ -57,6 +57,8 @@ for (const ruleset of rulesets) {
   const fours = [];
   const sixes = [];
   const counts = { batterWins: 0, balls: 0, blindShots: 0 };
+  const batting = {}; // by role: { innings, runs, balls, outs }
+  const bowling = {}; // by bowler kind or type: { balls, runs, wickets }
   const wins = [0, 0];
   let ties = 0;
   let resolved;
@@ -70,7 +72,26 @@ for (const ruleset of rulesets) {
       balls.push(inn.balls);
       fours.push(inn.log.filter((b) => b.outcome.runs === 4).length);
       sixes.push(inn.log.filter((b) => b.outcome.runs === 6).length);
+      const seen = new Set();
       for (const b of inn.log) {
+        if (b.batterRole) {
+          const role = b.batterRole.includes('all-rounder') ? 'All-rounder' : b.batterRole;
+          const r = (batting[role] ||= { innings: 0, runs: 0, balls: 0, outs: 0 });
+          if (!seen.has(b.batter)) {
+            seen.add(b.batter);
+            r.innings++;
+          }
+          r.runs += b.outcome.runs;
+          r.balls += b.legal ? 1 : 0;
+          r.outs += b.outcome.wicket ? 1 : 0;
+        }
+        if (b.bowler) {
+          const kind = b.bowlerPlayer ? { bowler: 'Bowler', allrounder: 'All-rounder' }[b.bowlerPlayer.kind] || b.bowlerPlayer.kind : b.bowler;
+          const w = (bowling[kind] ||= { balls: 0, runs: 0, wickets: 0 });
+          w.balls += b.legal ? 1 : 0;
+          w.runs += b.outcome.runs;
+          w.wickets += b.outcome.wicket ? 1 : 0;
+        }
         counts.balls++;
         if (b.outcome.winner === 'batter') counts.batterWins++;
         if (b.shotBlind) counts.blindShots++;
@@ -95,6 +116,27 @@ for (const ruleset of rulesets) {
   console.log(
     `  per innings: ${mean(fours).toFixed(1)} fours, ${mean(sixes).toFixed(1)} sixes · batter wins ${((100 * counts.batterWins) / counts.balls).toFixed(0)}% of balls · ${((100 * counts.blindShots) / counts.balls).toFixed(0)}% of shots played unseen`,
   );
+  const order = ['Batter', 'All-rounder', 'Bowler'];
+  const roles = Object.keys(batting).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  if (roles.length) {
+    console.log('  batting by role (per player innings):');
+    for (const role of roles) {
+      const r = batting[role];
+      console.log(
+        `    ${role.padEnd(12)} ${(r.runs / r.innings).toFixed(1).padStart(5)} runs per innings · average ${(r.outs ? r.runs / r.outs : r.runs).toFixed(1).padStart(5)} · strike rate ${((100 * r.runs) / Math.max(1, r.balls)).toFixed(0).padStart(3)} · ${(r.innings / games / 2).toFixed(1)} per side per game`,
+      );
+    }
+  }
+  const kinds = Object.keys(bowling);
+  if (kinds.length) {
+    console.log('  bowling:');
+    for (const k of kinds.sort()) {
+      const w = bowling[k];
+      console.log(
+        `    ${k.padEnd(12)} economy ${((6 * w.runs) / Math.max(1, w.balls)).toFixed(1).padStart(4)} per over · average ${(w.wickets ? w.runs / w.wickets : w.runs).toFixed(1).padStart(5)} runs per wicket`,
+      );
+    }
+  }
   console.log(
     `  results: Player 1 won ${((100 * wins[0]) / games).toFixed(1)}%, Player 2 won ${((100 * wins[1]) / games).toFixed(1)}%, ties ${((100 * ties) / games).toFixed(1)}%`,
   );

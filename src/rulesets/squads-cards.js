@@ -11,26 +11,8 @@
 // strength and a bowling weakness; a bowling all-rounder has a bowling
 // strength and a batting weakness.
 
-/** Length of each delivery, by card name. Anything missing counts as Good. */
-export const LENGTHS = {
-  Yorker: 'full',
-  Full: 'full',
-  'Half-Volley': 'full',
-  'Wide Half-Volley': 'full',
-  'Full Toss': 'full',
-  Overpitched: 'full',
-  Flighted: 'full',
-  Outswinger: 'full',
-  Inswinger: 'full',
-  Bouncer: 'short',
-  'Back of a Length': 'short',
-  Short: 'short',
-  'Long Hop': 'short',
-  'Drag-Down': 'short',
-};
-
-/** Pace or spin, by bowling type. */
-export const STYLE = { pace: 'pace', swing: 'pace', seam: 'pace', offspin: 'spin', legspin: 'spin' };
+// Delivery lengths and pace/spin styles live with the delivery cards.
+export { LENGTHS, STYLE } from './basic-cards.js';
 
 /**
  * Strengths and weaknesses.

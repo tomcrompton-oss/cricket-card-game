@@ -54,8 +54,9 @@ function playRandom(game, { until = ['gameOver'], blindChance = 0.2 } = {}) {
       const p = pick(piles);
       const down = inn.batterHand.map((_, i) => i).filter((i) => game.canPeek(i));
       if (down.length && game.rng() < 0.7) game.peek(down[pick(down.length)]);
-      const playable = inn.batterHand.map((_, i) => i).filter((i) => game.isFaceUp(inn.batterHand[i]));
+      const playable = inn.batterHand.map((_, i) => i).filter((i) => game.isFaceUp(inn.batterHand[i]) || game.options.threeChoices);
       if (game.canBatBlind(p) && (game.rng() < blindChance || !playable.length)) game.batBlind(p);
+      else if (!playable.length) game.batBlind(inn.battingPiles.findIndex((_, i) => game.canBatBlind(i)));
       else game.bat(playable[pick(playable.length)], { refillPile: pick(piles) });
     } else if (game.phase === 'inningsOver') {
       game.nextInnings();
@@ -294,7 +295,7 @@ test('basic: batters 1-5 hold one card of each type; all-rounders 2; bowlers 1',
 });
 
 test('basic: when an all-rounder comes in, a played card is not replaced; blind play means a discard', () => {
-  const game = new Game({ ruleset: basic, seed: 4, options: { format: 'innings' } });
+  const game = new Game({ ruleset: basic, seed: 4, options: { format: 'innings', threeChoices: false } });
   const inn = game.innings[0];
   const wicket = () => rigBall(game, { name: 'Yorker', score: 8, result: 'W' }, { name: 'Block', score: 5, win: 0, lose: 'dot' });
   for (let i = 0; i < 4; i++) wicket(); // No. 5 now in
@@ -374,7 +375,7 @@ test('basic: bowlers hold 5, 4, 3, 2 and 1 cards, not replaced during the over',
 });
 
 test('basic: getting your eye in', () => {
-  const game = new Game({ ruleset: basic, seed: 6, options: { wickets: 10 } });
+  const game = new Game({ ruleset: basic, seed: 6, options: { wickets: 10, threeChoices: false } });
   const inn = game.current;
   assert.equal(inn.eyeIn, 0);
   assert.ok(inn.batterHand.every((c) => !game.isFaceUp(c)), 'new batter: all cards face down');
@@ -409,6 +410,47 @@ test('basic: getting your eye in', () => {
   assert.ok(inn.batterHand.every((c) => !game.isFaceUp(c)));
 });
 
+test('three choices: one per shot type, from hand or the top of that pile', () => {
+  const game = new Game({ ruleset: basic, seed: 11, options: { format: 'innings' } });
+  assert.equal(game.options.threeChoices, true);
+  const inn = game.current;
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  // A batter holding all three types has no blind choice...
+  assert.deepEqual(inn.battingPiles.map((_, i) => game.canBatBlind(i)), [false, false, false]);
+  // ...and can play a face-down card unseen (it is that type's choice).
+  const ball = game.bat(2);
+  assert.equal(ball.shotBlind, true);
+});
+
+test('three choices: a 1-card batter sees one type and has the other two piles to play unseen', () => {
+  const game = new Game({ ruleset: squads, seed: 12, options: { format: 'innings' } });
+  const inn = game.current;
+  const tail = inn.squad.findIndex((p) => p.kind === 'bowler' && !p.strength.extra);
+  game.chooseBatter(tail);
+  const attacking = inn.battingPiles.findIndex((p) => p.id === 'attacking');
+  game.refillBatter(attacking);
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  assert.deepEqual(
+    inn.battingPiles.map((p, i) => [p.id, game.canBatBlind(i)]),
+    [['defensive', true], ['controlled', true], ['attacking', false]],
+  );
+});
+
+test('three choices: a lower-order batter can only draw a type they do not hold', () => {
+  const game = new Game({ ruleset: squads, seed: 13, options: { format: 'innings' } });
+  const inn = game.current;
+  const ar = inn.squad.findIndex((p) => p.kind === 'allrounder' && !p.strength.extra && p.bat === 2);
+  if (ar < 0) return;
+  game.chooseBatter(ar);
+  game.refillBatter(0);
+  assert.ok(!game.refillChoices().includes(0), 'defensive already held');
+  assert.throws(() => game.refillBatter(0));
+  game.refillBatter(game.refillChoices()[0]);
+  assert.equal(new Set(inn.batterHand.map((c) => c.pile)).size, 2);
+});
+
 test('basic: hands always match the batter at the crease, through whole games', () => {
   for (let seed = 0; seed < 40; seed++) {
     const game = new Game({ ruleset: basic, seed });
@@ -426,8 +468,9 @@ test('basic: hands always match the batter at the crease, through whole games', 
         const down = inn.batterHand.findIndex((c, i) => game.canPeek(i));
         if (down >= 0) game.peek(down);
         const up = inn.batterHand.findIndex((c) => game.isFaceUp(c));
-        if (game.rng() < 0.2 || up < 0) game.batBlind(0);
-        else game.bat(up);
+        const blind = inn.battingPiles.findIndex((_, i) => game.canBatBlind(i));
+        if (blind >= 0 && (game.rng() < 0.2 || up < 0)) game.batBlind(blind);
+        else game.bat(up >= 0 ? up : 0);
       }
     }
     assert.equal(game.phase, 'gameOver');
@@ -514,7 +557,7 @@ test('squads: after a wicket the next batter is chosen before the next ball', ()
   game.chooseBowler(game.availableBowlers()[0]);
   game.bowl(0);
   game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 10, result: 'W', length: 'full', style: 'pace' };
-  game.batBlind(0);
+  game.bat(0); // a face-down card, played unseen (one of the batter's three choices)
   assert.equal(inn.wickets, 1);
   assert.equal(game.phase, 'chooseBatter');
   assert.equal(inn.batter, null);

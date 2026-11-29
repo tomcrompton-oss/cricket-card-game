@@ -81,6 +81,13 @@ export const BOWLER_OPTIONS = [
 /** Extra options used when a ruleset has separate batting piles. */
 export const EYE_OPTIONS = [
   {
+    key: 'threeChoices',
+    label:
+      'Batters always have exactly 3 choices, one per shot type: their card of that type, or the top card of that pile unseen',
+    type: 'boolean',
+    default: false,
+  },
+  {
     key: 'eyeIn',
     label: "Getting your eye in: a new batter's cards start face down; each ball they may look at one, and each ball they win lets them hold one more face up",
     type: 'boolean',
@@ -337,6 +344,11 @@ export class Game {
     if (shotBlind || shot.slot == null) return;
     const pileId = inn.slots[shot.slot];
     let pile = pileId ? inn.battingPiles.find((p) => p.id === pileId) : refillPile != null ? inn.battingPiles[refillPile] : null;
+    if (pile && !pileId && !this.allowedRefillPiles(inn).includes(pile)) pile = null;
+    if (!pile && !pileId && refillPile != null) {
+      const ok = this.allowedRefillPiles(inn);
+      pile = ok[Math.floor(this.rng() * ok.length)] || null;
+    }
     if (!pile) {
       this.pendingBatting = { innings: this.innings.indexOf(inn), refill: 1, discard: 0, slots: [shot.slot] };
       return;
@@ -548,9 +560,16 @@ export class Game {
 
   /** Can the batter play the top card of a pile (or the deck) unseen? */
   canBatBlind(pileIndex = 0) {
-    if (!this.options.allowBlindDraw || this.phase !== 'bat') return false;
+    if (this.phase !== 'bat') return false;
+    if (!this.options.allowBlindDraw && !(this.options.threeChoices && this.current.battingPiles)) return false;
     const inn = this.current;
-    if (inn.battingPiles) return (inn.battingPiles[pileIndex]?.deck.size || 0) > 0;
+    if (inn.battingPiles) {
+      const pile = inn.battingPiles[pileIndex];
+      if (!pile || pile.deck.size === 0) return false;
+      // Three choices: a pile is a choice only for a shot type the batter doesn't hold.
+      if (this.options.threeChoices) return !inn.batterHand.some((c) => c.pile === pile.id);
+      return true;
+    }
     return inn.battingDeck.size > 0;
   }
 
@@ -618,12 +637,14 @@ export class Game {
     if (this.phase !== 'bat') throw new Error(`Cannot bat during phase "${this.phase}"`);
     if (this.pendingBatting) throw new Error('The batting player must finish choosing their cards first');
     const inn = this.current;
-    if (inn.batterHand[index] && !this.isFaceUp(inn.batterHand[index])) {
+    const unseen = inn.batterHand[index] && !this.isFaceUp(inn.batterHand[index]);
+    // Three choices: a face-down card is that shot type's choice, played unseen.
+    if (unseen && !this.options.threeChoices) {
       throw new Error('That card is face down: look at it first, or play an unseen card from a pile');
     }
     const [shot] = inn.batterHand.splice(index, 1);
     if (!shot) throw new Error(`No batting card at index ${index}`);
-    return this.resolveBall(shot, false, refillPile);
+    return this.resolveBall(shot, false, refillPile, unseen);
   }
 
   /** Brings an innings' batting hand to the current batter's hand size. */
@@ -636,10 +657,11 @@ export class Game {
       if (mode === 'samePile' && playedPile) pile = inn.battingPiles.find((p) => p.id === playedPile);
       else if (mode === 'choose' && refillPile != null) pile = inn.battingPiles[refillPile];
       else if (mode === 'choose') break; // the player chooses after the ball
+      if (pile && mode !== 'samePile' && !this.allowedRefillPiles(inn).includes(pile)) pile = null;
       playedPile = null;
       refillPile = null;
       if (!pile || pile.deck.size === 0) {
-        const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+        const piles = this.allowedRefillPiles(inn);
         pile = piles.length ? piles[Math.floor(this.rng() * piles.length)] : null;
       }
       if (!pile) break;
@@ -654,7 +676,15 @@ export class Game {
   refillChoices() {
     if (!this.pendingBatting?.refill) return [];
     const inn = this.innings[this.pendingBatting.innings];
-    return inn.battingPiles.filter((p) => p.deck.size > 0).map((p) => p.index);
+    return this.allowedRefillPiles(inn).map((p) => p.index);
+  }
+
+  /** Piles a batter may draw a chosen card from: with three choices, only types they don't hold. */
+  allowedRefillPiles(inn) {
+    const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+    if (!this.options.threeChoices) return piles;
+    const fresh = piles.filter((p) => !inn.batterHand.some((c) => c.pile === p.id));
+    return fresh.length ? fresh : piles;
   }
 
   /** The batting player draws a card they are owed, from the pile they choose. */
@@ -662,7 +692,7 @@ export class Game {
     if (!this.pendingBatting?.refill) throw new Error('No card is due');
     const inn = this.innings[this.pendingBatting.innings];
     const pile = inn.battingPiles[pileIndex];
-    if (!pile || pile.deck.size === 0) throw new Error(`Cannot draw from pile ${pileIndex}`);
+    if (!pile || !this.refillChoices().includes(pileIndex)) throw new Error(`Cannot draw from pile ${pileIndex}`);
     const slot = this.pendingBatting.slots ? this.pendingBatting.slots.shift() : undefined;
     inn.batterHand.push(slot != null ? { ...pile.deck.draw(), slot } : pile.deck.draw());
     sortByPile(inn);
@@ -705,8 +735,9 @@ export class Game {
     return card;
   }
 
-  resolveBall(shot, shotBlind, refillPile) {
+  resolveBall(shot, shotBlind, refillPile, handUnseen = false) {
     const inn = this.current;
+    const facing = this.batterAt(inn); // before any wicket changes who is in
     const delivery = this.pendingDelivery;
     const bowler = this.currentBowler;
 
@@ -750,10 +781,12 @@ export class Game {
       delivery,
       shot,
       fielding: raw.fielding || null,
-      batter: this.batterAt(inn).number, // who faced the ball (batting position)
+      batter: facing.number, // who faced the ball (batting position)
+      batterRole: facing.role,
       batterName: inn.batter ? inn.batter.name : null,
+      bowlerPlayer: bowler?.player || null,
       deliveryBlind: this.pendingDeliveryBlind,
-      shotBlind,
+      shotBlind: shotBlind || handUnseen,
       outcome,
       legal,
       score: `${inn.runs}/${inn.wickets}`,

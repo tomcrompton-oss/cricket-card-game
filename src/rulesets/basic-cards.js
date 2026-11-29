@@ -21,6 +21,27 @@
 // Fielding cards: [name, result, runs]
 //   result: 'caught' (out), 'dropped' or 'safe'; runs are scored if not caught.
 
+/** Length of each delivery, by card name. Anything missing counts as Good. */
+export const LENGTHS = {
+  Yorker: 'full',
+  Full: 'full',
+  'Half-Volley': 'full',
+  'Wide Half-Volley': 'full',
+  'Full Toss': 'full',
+  Overpitched: 'full',
+  Flighted: 'full',
+  Outswinger: 'full',
+  Inswinger: 'full',
+  Bouncer: 'short',
+  'Back of a Length': 'short',
+  Short: 'short',
+  'Long Hop': 'short',
+  'Drag-Down': 'short',
+};
+
+/** Pace or spin, by bowling type. */
+export const STYLE = { pace: 'pace', swing: 'pace', seam: 'pace', offspin: 'spin', legspin: 'spin' };
+
 export const BOWLERS = [
   {
     id: 'pace',

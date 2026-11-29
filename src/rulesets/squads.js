@@ -18,7 +18,8 @@
 
 import basic, { contest, resolveContest, resultLabel } from './basic.js';
 import { BOWLERS as DELIVERIES } from './basic-cards.js';
-import { BATTERS, ALLROUNDERS, BOWLERS, TRAITS, LENGTHS, STYLE } from './squads-cards.js';
+import { BATTERS, ALLROUNDERS, BOWLERS, TRAITS } from './squads-cards.js';
+import { LENGTHS, STYLE } from './basic-cards.js';
 import { shuffle } from '../rng.js';
 
 const TYPES = Object.fromEntries(DELIVERIES.map((b) => [b.id, b]));
@@ -128,6 +129,7 @@ export default {
             result,
             length: lengthOf(name),
             style: STYLE[type.id],
+            type: type.id,
             corner: resultLabel(result),
             text: LENGTH_NAMES[lengthOf(name)],
           })),
