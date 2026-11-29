@@ -18,7 +18,7 @@
 import squads, { battingMod, bowlingMod } from './squads.js';
 import { contest, resolveContest, resultLabel } from './basic.js';
 import { STYLE } from './basic-cards.js';
-import { BOWLERS, BATTING_PILES, parseMods } from './four-shots-cards.js';
+import { BOWLERS, BATTING_PILES, parseMods, qualityName } from './four-shots-cards.js';
 
 const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
 const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
@@ -75,6 +75,7 @@ export default {
     allowBlindDraw: false,
     swapPerBall: true,
     scoring: 'cards',
+    deliveryFace: 'front',
   },
   hideOptions: [...squads.hideOptions, 'threeChoices'],
 
@@ -88,6 +89,16 @@ export default {
       choices: [
         { value: 'cards', label: 'Card scores (1-5) plus strengths, weaknesses and line/length' },
         { value: 'dice', label: 'Dice: cards have no numbers; each player rolls a die, plus the same +1/-1s' },
+      ],
+    },
+    {
+      key: 'deliveryFace',
+      label: 'What the batter sees of the delivery before choosing a shot',
+      type: 'select',
+      default: 'front',
+      choices: [
+        { value: 'front', label: 'The front only: bowler type, line and length (quality and result are turned over after the shot)' },
+        { value: 'full', label: 'The whole card' },
       ],
     },
     {
@@ -142,7 +153,9 @@ export default {
           player: p,
           text: `${type.name} · hand of ${p.bowl} · ${p.strength.text}, ${p.weakness.text}`,
           cards: type.cards.map(([name, score, result, length, line]) => ({
-            name,
+            name: qualityName(name, score, type.id),
+            base: name, // the delivery itself, e.g. "Outswinger" (used for its art)
+            front: `${LENGTH_NAMES[length]} · ${LINE_NAMES[line]}`,
             score,
             result,
             length,
@@ -202,7 +215,8 @@ export default {
       <ol>
         <li><b>Teams</b> as in Squads: 6 batters, 2 all-rounders, 3 bowlers each, dealt at random; choose each batter as they come in.</li>
         <li><b>Bowling:</b> each bowler has a 24-card pack of their type (2 overs use 12). Every delivery has a <b>length</b>
-          (short, good, full) and a <b>line</b> (off, middle, leg).</li>
+          (short, good, full) and a <b>line</b> (off, middle, leg).
+          ${options.deliveryFace === 'front' ? 'Delivery cards are two-faced: the bowler plays a card face up showing only its line and length; it is turned over to show its quality (e.g. "Late outswinger 4") and result once the batter has chosen their shot.' : ''}</li>
         <li>${form}</li>
         <li><b>Four shot types:</b> Defensive (leaves and blocks), Controlled (drop and run, nudges), Attacking (drives, cuts,
           pulls) and Slog (lofts, hooks, slog sweeps). Shot cards are +1 or -1 against some lines and lengths; good length and

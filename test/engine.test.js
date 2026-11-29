@@ -695,6 +695,18 @@ test('four shots: 24-card bowling packs with a third each of W, chance, dot; eve
   }
 });
 
+test('four shots: two-faced delivery cards (front: line and length; back: quality, score, result)', () => {
+  const game = new Game({ ruleset: fourShots, seed: 4 });
+  assert.equal(game.options.deliveryFace, 'front');
+  for (const b of game.innings[0].bowlers) {
+    for (const c of b.deck.drawPile) {
+      assert.match(c.front, /^(Full|Good length|Short) · (Off|Middle|Leg)$/);
+      assert.match(c.name, /^(Loose|Steady|Testing|Sharp|Late|Unplayable) /);
+      assert.ok(c.base && c.score >= 1 && ['W', 'chance', 'dot'].includes(c.result));
+    }
+  }
+});
+
 test('four shots: four batting piles; +/-1 only against off, leg, short or full', () => {
   assert.deepEqual(FS_PILES.map((p) => p.id), ['defensive', 'controlled', 'attacking', 'slog']);
   for (const p of FS_PILES) {

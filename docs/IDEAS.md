@@ -88,6 +88,12 @@ Either side:
   2.7 v 3.0 in overs 1-5, and runs per over rise from 6.7 to 10. Options: shuffle
   played cards back in, or give each over its own fresh 6 cards.
 
+- **Isolated averages** (tools/isolated.js, Four shots, smart v smart, two-faced
+  cards): hand 11.7 avg / SR 102; hand + unseen pile card 8.8 / 107; hand + swap
+  22.2 / 167; turn over 16.7 / 151. Seeing the whole delivery card instead of its
+  front raises the hand form from 11.7 to 18.4. With a hand and no swap, slogs
+  are never held (the smart batter refills from safer piles).
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.

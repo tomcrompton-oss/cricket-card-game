@@ -2,7 +2,7 @@
 
 import { Game, optionDefs, resolveOptions, oversText } from './engine.js';
 import { RULESETS, getRuleset } from './rulesets/index.js';
-import { deliveryArt, shotArt, fieldingArt, faceArt } from './art.js';
+import { deliveryArt, deliveryFrontArt, shotArt, fieldingArt, faceArt } from './art.js';
 
 const app = document.getElementById('app');
 const rulesetLabel = document.getElementById('ruleset-label');
@@ -404,9 +404,11 @@ function centreView(inn) {
   // phase === 'bat'
   const cb = game.currentBowler;
   const d = game.pendingDelivery;
-  const del = game.options.bowlerCardVisible
-    ? card(d, { extraClass: 'on-pitch', from: game.pendingDeliveryBlind ? 'bowl-pile' : '' })
-    : back({ uid: d.uid, color: cb?.color, label: cb?.typeName || 'Delivery' });
+  const del = game.options.deliveryFace === 'front' && d.front
+    ? frontCard(d, cb)
+    : game.options.bowlerCardVisible
+      ? card(d, { extraClass: 'on-pitch', from: game.pendingDeliveryBlind ? 'bowl-pile' : '' })
+      : back({ uid: d.uid, color: cb?.color, label: cb?.typeName || 'Delivery' });
   if (game.turnOver) {
     const left = game.picksLeft();
     const msg = left > 0
@@ -414,7 +416,12 @@ function centreView(inn) {
       : game.revealSlots(inn).length === 1
         ? 'Play the card you turned over.'
         : 'Play one of the cards you turned over; the others are discarded.';
-    const tgt = d.score != null ? `To win, your shot must score more than ${scoreToBeatText(inn)}. ` : '';
+    const tgt =
+      game.options.deliveryFace === 'front' && d.front
+        ? `You can see its line and length (${esc(d.front)}), not its quality. `
+        : d.score != null
+          ? `To win, your shot must score more than ${scoreToBeatText(inn)}. `
+          : '';
     return `<div class="centre-prompt"><h2>${esc(game.batterName)}, play a shot</h2>
       <p class="muted">${cb ? `${esc(cb.name)} bowls. ` : ''}${tgt}${msg}</p></div>${slots(del)}`;
   }
@@ -425,7 +432,12 @@ function centreView(inn) {
         game.options.swapPerBall && !inn.swapped ? ' You may first swap one card: throw it away and draw a replacement from a pile.' : ''
       }`;
   const look = anyDown && inn.peeked == null ? ' You may look at one face-down card first.' : '';
-  const target = game.options.bowlerCardVisible && d.score != null ? `To win, your shot must score more than ${scoreToBeatText(inn)}.` : 'The delivery is face down.';
+  const target =
+    game.options.deliveryFace === 'front' && d.front
+      ? `You can see its line and length (${esc(d.front)}); its quality and result are turned over once you've played your shot.`
+      : game.options.bowlerCardVisible && d.score != null
+        ? `To win, your shot must score more than ${scoreToBeatText(inn)}.`
+        : 'The delivery is face down.';
   return `<div class="centre-prompt"><h2>${esc(game.batterName)}, play a shot</h2>
       <p class="muted">${cb ? `${esc(cb.name)} bowls. ` : ''}${target}${look} ${choices}</p></div>${slots(del)}`;
 }
@@ -469,6 +481,17 @@ function chooseBowlerView(inn) {
     })
     .join('');
   return `<div class="centre-msg"><h2>${esc(game.bowlerName)}, who bowls over ${over}?</h2><div class="hand choose-row">${cards}</div></div>`;
+}
+
+/** The front of a two-faced delivery card: bowler type, line and length only. */
+function frontCard(d, bowler) {
+  const style = ` style="--card-color:${esc(d.color || bowler?.color || '#999')}"`;
+  return `<div class="card delivery colored front on-pitch"${style} data-uid="${d.uid}" data-face="down">
+    <span class="card-top"><span class="kind">${esc(bowler?.typeName || 'Delivery')}</span></span>
+    <span class="name">${esc(d.front)}</span>
+    ${deliveryFrontArt(d)}
+    <span class="text">Quality and result on the other side</span>
+  </div>`;
 }
 
 /** A die face, drawn with pips. */

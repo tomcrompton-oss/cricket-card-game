@@ -518,3 +518,10 @@ button.card.in-hand:hover, button.card.can-play:hover { transform: translateY(-1
 .stack-card .card-top .kind { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stack-card .card-top { gap: 0.25rem; }
 .stack-card .outcome-chip { margin-left: 0; }
+.art-front .zone { fill: rgba(255, 255, 255, 0.18); }
+.art-front .target { fill: none; stroke: #ffd23f; stroke-width: 1.6; }
+.card.front { background: linear-gradient(180deg, var(--surface) 0%, var(--surface) 100%); }
+:root { --card-w: 8rem; }
+.zone-row { flex-wrap: wrap; row-gap: 0.6rem; }
+.pile-row .card.pile { width: 5.4rem; min-height: 8rem; }
+.pile-row .card.pile .facedown-sub { font-size: 0.72rem; }

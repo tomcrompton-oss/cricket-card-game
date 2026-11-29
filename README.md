@@ -103,8 +103,12 @@ Squads, plus:
   line (off, middle, leg). Shot cards are +1 or -1 against some of them (e.g.
   Pull +1 v short, -1 v full); good length and middle line never change a score.
 - **24-card bowling packs** (each delivery twice, on different lines).
-- **Batting forms** (settings): *hand* (hold your batting score in cards; swap
-  one card per ball), *turn over* (no hand: turn over as many piles as your
+- **Two-faced delivery cards:** the bowler plays a card face up showing only
+  its line and length (and bowler type); it is turned over to show its quality,
+  e.g. "Late outswinger 4", and result once the batter has chosen their shot.
+  (A setting shows the whole card instead.)
+- **Batting forms** (settings): *hand* (hold your batting score in cards;
+  optionally swap one card per ball, or play the top card of a pile unseen), *turn over* (no hand: turn over as many piles as your
   batting score and play one), and *dice* (cards have no numbers: both players
   roll a die and add the +1/-1s). A per-shot-type modifier setting
   (`typeMods`) adds a fixed bonus or penalty to each shot type.

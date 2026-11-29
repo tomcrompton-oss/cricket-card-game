@@ -39,14 +39,14 @@ const MOVEMENT = {
 const TYPE_MOVEMENT = { swing: { air: -4 }, seam: { pitch: 3 }, offspin: { pitch: 5 }, legspin: { pitch: -6 } };
 
 export function deliveryArt(c) {
-  const length = c.length || LENGTHS[c.name] || 'good';
+  const length = c.length || LENGTHS[c.base || c.name] || 'good';
   const line = c.line || 'middle';
   const lx = { off: -3, middle: 0, leg: 3 }[line] || 0; // which stump, left to right
-  const move = MOVEMENT[c.name] || TYPE_MOVEMENT[c.type] || {};
+  const move = MOVEMENT[c.base || c.name] || TYPE_MOVEMENT[c.type] || {};
   const air = move.air || 0;
   const pitch = move.pitch || 0;
-  const noBounce = c.name === 'Full Toss';
-  const yorker = c.name === 'Yorker';
+  const noBounce = (c.base || c.name) === 'Full Toss';
+  const yorker = (c.base || c.name) === 'Yorker';
   const bounceY = yorker ? 15 : { full: 21, good: 31, short: 44 }[length];
   const R = [55, 60]; // release, right-arm over
 
@@ -91,6 +91,26 @@ export function deliveryArt(c) {
     ${bounce ? `<ellipse class="pitch-mark" cx="${f(bounce[0])}" cy="${f(bounce[1])}" rx="2.4" ry="0.9"/>` : ''}
     ${edge}
     <circle class="ball" cx="${f(ball[0])}" cy="${f(ball[1])}" r="2.2"/>
+  </svg>`;
+}
+
+/**
+ * The front of a two-faced delivery card: just where it pitches (length) and
+ * its line, with no path or result.
+ */
+export function deliveryFrontArt(c) {
+  const length = c.length || 'good';
+  const lx = { off: -6, middle: 0, leg: 6 }[c.line] || 0;
+  const y = { full: 21, good: 31, short: 44 }[length];
+  const x = 50 + lx * (0.6 + y / 64); // the strip widens towards the bowler
+  return `<svg class="art art-delivery art-front" viewBox="0 0 100 64" aria-hidden="true">
+    <rect class="grass" x="0" y="0" width="100" height="64"/>
+    <polygon class="strip" points="38,0 62,0 79,64 21,64"/>
+    <rect class="zone" x="${f(50 - (12 + (y / 64) * 17))}" y="${y - 5}" width="${f(2 * (12 + (y / 64) * 17))}" height="10" rx="2"/>
+    <line class="crease" x1="38" y1="14" x2="62" y2="14"/><line class="crease" x1="24" y1="54" x2="76" y2="54"/>
+    <g class="stumps"><line x1="47" y1="14" x2="47" y2="4.5"/><line x1="50" y1="14" x2="50" y2="4.5"/><line x1="53" y1="14" x2="53" y2="4.5"/></g>
+    <path class="flight" d="M55 60 L${f(x)} ${y}"/>
+    <circle class="target" cx="${f(x)}" cy="${y}" r="3.4"/>
   </svg>`;
 }
 

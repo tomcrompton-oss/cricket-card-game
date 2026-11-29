@@ -156,6 +156,16 @@ export const BATTING_PILES = [
   },
 ];
 
+/**
+ * The quality side of a delivery card: an adjective for its score plus the
+ * delivery, e.g. "Late outswinger". (The other side shows only line and length.)
+ */
+const ADJECTIVES = { 1: 'Loose', 2: 'Steady', 3: 'Testing', 4: 'Sharp', 5: 'Unplayable' };
+export function qualityName(name, score, type) {
+  const adj = score === 4 && type !== 'pace' ? 'Late' : ADJECTIVES[score] || 'Testing';
+  return `${adj} ${name.toLowerCase()}`;
+}
+
 /** Parses 'full+ short-' into { full: 1, short: -1 }. Good length and middle line are ignored. */
 export function parseMods(text) {
   const mods = {};

@@ -107,6 +107,23 @@ function context(game, wicketValue, inn = game.current) {
 
 const allCards = (deck) => [...deck.drawPile, ...deck.discardPile];
 
+/** True when the batter sees only the front of a delivery (line and length) before choosing. */
+const frontOnly = (game) => game.options.deliveryFace === 'front';
+
+/** A bowler's whole pack: what the front of one of their cards could be hiding. */
+function packOf(game, inn, bowler) {
+  return [...allCards(bowler.deck), ...(inn.bowlers[inn.currentBowler] === bowler ? inn.bowlerHand : []), ...(game.pendingDelivery && game.pendingDelivery.bowler === bowler.id ? [game.pendingDelivery] : [])];
+}
+
+/** Deliveries with the same front (line and length) as `delivery`, from that bowler's pack. */
+function lookalikes(game, inn, bowler, delivery) {
+  if (!frontOnly(game) || !bowler || delivery.line == null) return [delivery];
+  const same = packOf(game, inn, bowler).filter((d) => d.length === delivery.length && d.line === delivery.line);
+  return same.length ? same : [delivery];
+}
+
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
 /** Every delivery the fielding side could still bowl at this innings. */
 function possibleDeliveries(inn) {
   return inn.bowlers.flatMap((b) => [...allCards(b.deck), ...(b.index === inn.currentBowler ? inn.bowlerHand : [])]);
@@ -137,16 +154,21 @@ export function smartBatter(game, { wicketValue = 6, blindChance = 0.2 } = {}) {
   const delivery = game.options.bowlerCardVisible ? game.pendingDelivery : null;
   if (!delivery || delivery.score == null) return randomBatter(game, { blindChance });
   const inn = game.current;
+  // What the batter can tell about the delivery: the card itself, or (front only)
+  // every card in the bowler's pack with the same line and length.
+  const seen = lookalikes(game, inn, game.currentBowler, delivery);
+  const val = (c) => mean(seen.map((d) => shotValue(c, d, ctx)));
+  const pileVal = (p) => mean(seen.map((d) => pileAverage(p, d, ctx)));
   if (game.turnOver) {
     // Turn over the pile that does best against this delivery, then play the best card showing.
     const piles = inn.battingPiles.map((_, i) => i).filter((i) => game.canReveal(i));
     if (piles.length && !game.canPlayRevealed()) {
-      const pile = piles.reduce((a, b) => (pileAverage(inn.battingPiles[b], delivery, ctx) > pileAverage(inn.battingPiles[a], delivery, ctx) ? b : a));
+      const pile = piles.reduce((a, b) => (pileVal(inn.battingPiles[b]) > pileVal(inn.battingPiles[a]) ? b : a));
       return { type: 'reveal', pile };
     }
     let best = 0;
     inn.revealed.forEach((c, i) => {
-      if (shotValue(c, delivery, ctx) > shotValue(inn.revealed[best], delivery, ctx)) best = i;
+      if (val(c) > val(inn.revealed[best])) best = i;
     });
     return { type: 'playRevealed', index: best };
   }
@@ -158,37 +180,37 @@ export function smartBatter(game, { wicketValue = 6, blindChance = 0.2 } = {}) {
   // Look at the face-down card whose type does best against this delivery.
   const peekable = inn.batterHand.map((_, i) => i).filter((i) => game.canPeek(i));
   if (peekable.length) {
-    const typeValue = (i) => pileAverage(inn.battingPiles.find((p) => p.id === inn.batterHand[i].pile), delivery, ctx);
+    const typeValue = (i) => pileVal(inn.battingPiles.find((p) => p.id === inn.batterHand[i].pile));
     const index = peekable.reduce((a, b) => (typeValue(b) > typeValue(a) ? b : a));
     return { type: 'peek', index };
   }
   // Swap: throw away one card and draw from a pile, if that beats the best card held
   // (the batter sees the new card before playing, so it's worth the better of the two).
   if (inn.batterHand.length && game.canSwap(0)) {
-    const vals = inn.batterHand.map((c) => (game.isFaceUp(c) ? shotValue(c, delivery, ctx) : -Infinity));
+    const vals = inn.batterHand.map((c) => (game.isFaceUp(c) ? val(c) : -Infinity));
     const bestNow = Math.max(...vals);
     let swap = null;
     inn.batterHand.forEach((c, i) => {
       const others = Math.max(-Infinity, ...vals.filter((_, j) => j !== i));
       for (const pi of game.swapPiles(i)) {
         const cards = allCards(inn.battingPiles[pi].deck);
-        const ev = cards.reduce((a, x) => a + Math.max(others, shotValue(x, delivery, ctx)), 0) / cards.length;
+        const ev = cards.reduce((a, x) => a + Math.max(others, val(x)), 0) / cards.length;
         if (ev > bestNow + 0.05 && (!swap || ev > swap.ev)) swap = { ev, index: i, pile: pi };
       }
     });
     if (swap) return { type: 'swap', index: swap.index, pile: swap.pile };
   }
   inn.batterHand.forEach((shot, index) => {
-    if (game.isFaceUp(shot)) consider(shotValue(shot, delivery, ctx), { type: 'bat', index });
+    if (game.isFaceUp(shot)) consider(val(shot), { type: 'bat', index });
     // Three choices: a face-down card is that type's choice, worth the pile's average.
     else if (game.options.threeChoices) {
-      consider(pileAverage(inn.battingPiles.find((p) => p.id === shot.pile), delivery, ctx), { type: 'bat', index });
+      consider(pileVal(inn.battingPiles.find((p) => p.id === shot.pile)), { type: 'bat', index });
     }
   });
   if ((game.options.allowBlindDraw || game.options.threeChoices) && inn.battingPiles) {
     inn.battingPiles.forEach((p, pile) => {
       if (!game.canBatBlind(pile)) return;
-      consider(pileAverage(p, delivery, ctx), { type: 'batBlind', pile });
+      consider(pileVal(p), { type: 'batBlind', pile });
     });
   }
   return best.action;
@@ -244,41 +266,47 @@ function batterReply(game, inn, delivery, ctx, state) {
   const three = !!game.options.threeChoices;
   const turnOver = game.options.battingStyle === 'turnOver';
   const slots = turnOver ? game.revealSlots(inn) : null;
-  const key = [game.ruleset.id, turnOver ? `t:${slots.map((x) => x || '_').join(',')}` : '', ctx.batter?.id, ctx.bowler?.id, delivery.name, delivery.length, delivery.score, delivery.result, state.up.join('+'), state.down.join('+'), ctx.loseRule, game.options.allowBlindDraw, three, ctx.wicketValue].join('|');
+  // The batter chooses from what they can see: the card, or (front only) every
+  // card in the bowler's pack with the same line and length. The result is
+  // scored against the real card.
+  const seen = lookalikes(game, inn, ctx.bowler, delivery);
+  const key = [game.ruleset.id, turnOver ? `t:${slots.map((x) => x || '_').join(',')}` : '', ctx.batter?.id, ctx.bowler?.id, delivery.name, delivery.length, delivery.line, delivery.score, delivery.result, seen.map((d) => `${d.score}${d.result}`).sort().join(''), state.up.join('+'), state.down.join('+'), ctx.loseRule, game.options.allowBlindDraw, three, ctx.wicketValue].join('|');
   if (valueMemo.has(key)) return valueMemo.get(key);
   const piles = inn.battingPiles.map((p) => ({ id: p.id, cards: pileCards(inn, p.id) }));
-  const avg = Object.fromEntries(piles.map((p) => [p.id, p.cards.reduce((a, c) => a + shotValue(c, delivery, ctx), 0) / p.cards.length]));
-  // The batter looks at the face-down card whose type is best against this delivery.
-  const peekType = !turnOver && state.down.length ? state.down.reduce((a, b) => (avg[b] > avg[a] ? b : a)) : null;
+  const est = (c) => (seen.length === 1 ? shotValue(c, delivery, ctx) : mean(seen.map((d) => shotValue(c, d, ctx))));
+  const tru = (c) => shotValue(c, delivery, ctx);
+  const avgEst = Object.fromEntries(piles.map((p) => [p.id, mean(p.cards.map(est))]));
+  const avgTrue = Object.fromEntries(piles.map((p) => [p.id, mean(p.cards.map(tru))]));
+  // The batter looks at the face-down card whose type looks best against this delivery.
+  const peekType = !turnOver && state.down.length ? state.down.reduce((a, b) => (avgEst[b] > avgEst[a] ? b : a)) : null;
   let known = peekType ? [...state.up, peekType] : state.up;
   if (turnOver) {
-    // No hand: the batter's fixed slots, plus the best piles they pick for the free ones.
+    // No hand: the batter's fixed slots, plus the piles that look best for the free ones.
     const fixed = slots.filter(Boolean);
-    const picks = piles.map((p) => p.id).sort((a, b) => avg[b] - avg[a]).slice(0, slots.length - fixed.length);
+    const picks = piles.map((p) => p.id).sort((a, b) => avgEst[b] - avgEst[a]).slice(0, slots.length - fixed.length);
     known = [...fixed, ...picks];
   }
   // Unseen options: with three choices, one per shot type whose card isn't known
   // (face down, or not held); otherwise any pile when unseen draws are allowed.
-  let blindBest = -Infinity;
-  if (turnOver) {
-    // every option is a card turned over: nothing unseen
-  } else if (three) {
-    for (const p of piles) if (!known.includes(p.id)) blindBest = Math.max(blindBest, avg[p.id]);
-  } else if (game.options.allowBlindDraw) {
-    blindBest = Math.max(...Object.values(avg));
-  }
+  let blind = [];
+  if (turnOver) blind = [];
+  else if (three) blind = piles.filter((p) => !known.includes(p.id)).map((p) => p.id);
+  else if (game.options.allowBlindDraw) blind = piles.map((p) => p.id);
   const samples = known.length ? 300 : 1;
   const rng = createRng(key);
   let total = 0;
   for (let s = 0; s < samples; s++) {
-    let best = blindBest;
+    let best = null;
+    const offer = (e, t) => {
+      if (!best || e > best.e) best = { e, t };
+    };
+    for (const id of blind) offer(avgEst[id], avgTrue[id]);
     for (const type of known) {
       const cards = piles.find((p) => p.id === type).cards;
       const c = cards[Math.floor(rng() * cards.length)];
-      best = Math.max(best, shotValue(c, delivery, ctx));
+      offer(est(c), tru(c));
     }
-    if (best === -Infinity) best = 0;
-    total += best;
+    total += best ? best.t : 0;
   }
   const v = total / samples;
   valueMemo.set(key, v);
@@ -300,7 +328,8 @@ function batterState(game, inn) {
 function overValue(game, inn, bowler, ctx, state) {
   const pile = [...bowler.deck.drawPile];
   const h = Math.min(game.bowlerHandSizeOf(bowler) || pile.length, pile.length);
-  const ev = (d) => batterReply(game, inn, d, ctx, state);
+  const ctxB = { ...ctx, bowler };
+  const ev = (d) => batterReply(game, inn, d, ctxB, state);
   let total = 0;
   const samples = 12;
   const rng = createRng(`${bowler.id}|${pile.length}|${state.up}|${state.down}`);
