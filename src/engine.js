@@ -1,16 +1,26 @@
 // Generic two-player cricket card game engine.
 //
-// The engine knows about innings, overs, wickets, decks, hands and bowlers.
-// Everything about *what the cards are* and *what happens when a delivery
-// meets a shot* lives in a ruleset (see src/rulesets/ and docs/RULESETS.md).
+// The engine knows about innings, overs, wickets, decks, hands, piles and
+// bowlers. Everything about *what the cards are* and *what happens when a
+// delivery meets a shot* lives in a ruleset (see src/rulesets/ and
+// docs/RULESETS.md).
 //
 // Bowling works in one of two modes, chosen by the ruleset:
 //   - Single deck: the ruleset provides buildBowlingDeck(); the bowling player
 //     holds a hand drawn from it.
 //   - Bowlers: the ruleset provides buildBowlers(); each bowler has their own
-//     cards. At the start of every over the bowling player chooses a bowler
-//     (not the one who bowled the previous over, and within the per-bowler
-//     over limit), then delivers that over from that bowler's cards.
+//     pile of cards. At the start of every over the bowling player chooses a
+//     bowler (not the one who bowled the previous over, and within the
+//     per-bowler over limit) and draws a hand from that bowler's pile.
+//
+// Batting works in one of two modes:
+//   - Single deck: the ruleset provides buildBattingDeck().
+//   - Piles: the ruleset provides buildBattingPiles(), e.g. Defensive /
+//     Controlled / Attacking. The batter refills their hand from a pile of
+//     their choice (or a random one).
+//
+// On each ball a player either plays a card from hand, or (if allowBlindDraw)
+// plays the top card of a pile unseen.
 
 import { createRng, shuffle } from './rng.js';
 
@@ -19,6 +29,12 @@ export const COMMON_OPTIONS = [
   { key: 'overs', label: 'Overs per innings', type: 'number', default: 2, min: 1, max: 50 },
   { key: 'wickets', label: 'Wickets per innings', type: 'number', default: 5, min: 1, max: 10 },
   { key: 'handSize', label: 'Batting hand size', type: 'number', default: 5, min: 1, max: 12 },
+  {
+    key: 'allowBlindDraw',
+    label: 'Players may play the top card of a pile unseen instead of a card from hand',
+    type: 'boolean',
+    default: true,
+  },
   {
     key: 'bowlerCardVisible',
     label: 'Batter sees the delivery before choosing a shot',
@@ -38,11 +54,25 @@ export const BOWLER_OPTIONS = [
   { key: 'maxOversPerBowler', label: 'Max overs per bowler', type: 'number', default: 2, min: 1, max: 50 },
   {
     key: 'bowlerHandSize',
-    label: "Bowler's hand each over (0 = all their remaining cards)",
+    label: "Bowler's hand size (0 = all of that bowler's remaining cards)",
     type: 'number',
-    default: 0,
+    default: 3,
     min: 0,
     max: 20,
+  },
+];
+
+/** Extra options used when a ruleset has separate batting piles. */
+export const PILE_OPTIONS = [
+  {
+    key: 'batterRefill',
+    label: 'After playing from hand, the batter draws a replacement from',
+    type: 'select',
+    default: 'choose',
+    choices: [
+      { value: 'choose', label: 'A pile they choose' },
+      { value: 'random', label: 'A random pile' },
+    ],
   },
 ];
 
@@ -51,6 +81,7 @@ export function optionDefs(ruleset) {
   const defs = [
     ...COMMON_OPTIONS,
     ...(ruleset.buildBowlers ? BOWLER_OPTIONS : []),
+    ...(ruleset.buildBattingPiles ? PILE_OPTIONS : []),
     ...(ruleset.options || []),
   ];
   const overrides = ruleset.defaults || {};
@@ -85,6 +116,10 @@ export class Deck {
     this.discardPile = [];
   }
 
+  get size() {
+    return this.drawPile.length + this.discardPile.length;
+  }
+
   /** Draws a card, reshuffling the discard pile when the draw pile runs out. */
   draw() {
     if (this.drawPile.length === 0) {
@@ -101,8 +136,8 @@ export class Deck {
 }
 
 let nextUid = 1;
-function instantiate(cards) {
-  return cards.map((card) => ({ ...card, uid: nextUid++ }));
+function instantiate(cards, extra = {}) {
+  return cards.map((card) => ({ ...card, ...extra, uid: nextUid++ }));
 }
 
 export function oversText(balls) {
@@ -138,8 +173,8 @@ export function canCompleteOvers(remaining, last, oversLeft, memo = new Map()) {
 /**
  * Game phases:
  *   'chooseBowler' - (bowlers mode) bowling player picks the bowler for this over
- *   'bowl'         - bowling player chooses a delivery card
- *   'bat'          - batting player chooses a shot card
+ *   'bowl'         - bowling player chooses a delivery: bowl(i) or bowlBlind()
+ *   'bat'          - batting player chooses a shot: bat(i, {refillPile}) or batBlind(pile)
  *   'inningsOver'  - first innings finished; call nextInnings()
  *   'gameOver'     - see game.result
  */
@@ -158,6 +193,10 @@ export class Game {
 
   get usesBowlers() {
     return typeof this.ruleset.buildBowlers === 'function';
+  }
+
+  get usesBattingPiles() {
+    return typeof this.ruleset.buildBattingPiles === 'function';
   }
 
   get current() {
@@ -185,7 +224,6 @@ export class Game {
 
   startInnings(battingPlayer) {
     const { options, rng, ruleset } = this;
-    const battingDeck = new Deck(instantiate(ruleset.buildBattingDeck(options, rng)), rng);
     const inn = {
       number: this.innings.length + 1,
       battingPlayer,
@@ -195,7 +233,8 @@ export class Game {
       balls: 0,
       extras: 0,
       log: [],
-      battingDeck,
+      battingDeck: null,
+      battingPiles: null,
       batterHand: [],
       bowlerHand: [],
       bowlingDeck: null,
@@ -203,11 +242,33 @@ export class Game {
       currentBowler: null,
       lastOverBowler: null,
     };
-    for (let i = 0; i < options.handSize; i++) {
-      const s = battingDeck.draw();
-      if (s) inn.batterHand.push(s);
+    this.innings.push(inn);
+    this.pendingDelivery = null;
+    this.pendingDeliveryBlind = false;
+
+    // Batting
+    if (this.usesBattingPiles) {
+      inn.battingPiles = ruleset.buildBattingPiles(options, rng).map((p, i) => ({
+        index: i,
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        deck: new Deck(instantiate(p.cards, { kind: 'shot', pile: p.id, color: p.color }), rng),
+      }));
+      // Deal round-robin across the piles so the opening hand is mixed.
+      for (let i = 0; inn.batterHand.length < options.handSize && i < options.handSize * 4; i++) {
+        const c = inn.battingPiles[i % inn.battingPiles.length].deck.draw();
+        if (c) inn.batterHand.push(c);
+      }
+    } else {
+      inn.battingDeck = new Deck(instantiate(ruleset.buildBattingDeck(options, rng)), rng);
+      for (let i = 0; i < options.handSize; i++) {
+        const s = inn.battingDeck.draw();
+        if (s) inn.batterHand.push(s);
+      }
     }
 
+    // Bowling
     if (this.usesBowlers) {
       inn.bowlers = ruleset.buildBowlers(options, rng).map((b, i) => ({
         index: i,
@@ -215,14 +276,12 @@ export class Game {
         name: b.name,
         color: b.color,
         text: b.text || '',
-        deck: new Deck(instantiate(b.cards.map((c) => ({ ...c, bowler: b.id, color: b.color }))), rng),
+        deck: new Deck(instantiate(b.cards, { kind: 'delivery', bowler: b.id, color: b.color }), rng),
         overs: 0, // completed overs
         balls: 0,
         runs: 0,
         wickets: 0,
       }));
-      this.innings.push(inn);
-      this.pendingDelivery = null;
       this.phase = 'chooseBowler';
     } else {
       inn.bowlingDeck = new Deck(instantiate(ruleset.buildBowlingDeck(options, rng)), rng);
@@ -230,8 +289,6 @@ export class Game {
         const b = inn.bowlingDeck.draw();
         if (b) inn.bowlerHand.push(b);
       }
-      this.innings.push(inn);
-      this.pendingDelivery = null;
       this.phase = 'bowl';
     }
   }
@@ -261,30 +318,33 @@ export class Game {
   chooseBowler(index) {
     if (this.phase !== 'chooseBowler') throw new Error(`Cannot choose a bowler during phase "${this.phase}"`);
     if (!this.availableBowlers().includes(index)) throw new Error(`Bowler ${index} cannot bowl this over`);
-    const inn = this.current;
-    inn.currentBowler = index;
+    this.current.currentBowler = index;
     this.fillBowlerHand();
     this.phase = 'bowl';
   }
 
+  /** Tops up the current bowler's hand from their own pile. */
   fillBowlerHand() {
     const inn = this.current;
     const bowler = this.currentBowler;
     const size = this.options.bowlerHandSize;
-    if (size === 0) {
-      // Whole remaining set of this bowler's cards.
-      inn.bowlerHand.push(...bowler.deck.drawPile.splice(0));
-      if (inn.bowlerHand.length === 0) {
-        // Every card used (e.g. extras ate some): recycle the bowler's discards.
-        inn.bowlerHand.push(...shuffle(bowler.deck.discardPile.splice(0), this.rng));
-      }
-    } else {
-      while (inn.bowlerHand.length < size) {
-        const c = bowler.deck.draw();
-        if (!c) break;
-        inn.bowlerHand.push(c);
-      }
+    const pile = bowler.deck.drawPile;
+    if (size === 0) inn.bowlerHand.push(...pile.splice(0));
+    else while (inn.bowlerHand.length < size && pile.length) inn.bowlerHand.push(pile.pop());
+    if (inn.bowlerHand.length === 0) {
+      // Every card used (e.g. extras ate some): recycle the bowler's discards.
+      shuffle(bowler.deck.discardPile, this.rng);
+      const recycled = bowler.deck.discardPile.splice(0);
+      bowler.deck.drawPile.push(...recycled);
+      this.fillBowlerHand();
     }
+  }
+
+  /** Can the bowler play the top card of their pile unseen? */
+  canBowlBlind() {
+    if (!this.options.allowBlindDraw || this.phase !== 'bowl') return false;
+    const bowler = this.currentBowler;
+    return bowler ? bowler.deck.drawPile.length > 0 : this.current.bowlingDeck.size > 0;
   }
 
   /** Bowler plays the card at `index` in their hand. */
@@ -294,15 +354,62 @@ export class Game {
     const [card] = inn.bowlerHand.splice(index, 1);
     if (!card) throw new Error(`No bowling card at index ${index}`);
     this.pendingDelivery = card;
+    this.pendingDeliveryBlind = false;
     this.phase = 'bat';
   }
 
-  /** Batter plays the card at `index` in their hand; the ball is resolved. */
-  bat(index) {
+  /** Bowler plays the top card of the pile without seeing it first. */
+  bowlBlind() {
+    if (!this.canBowlBlind()) throw new Error('Cannot draw a blind delivery now');
+    const bowler = this.currentBowler;
+    this.pendingDelivery = bowler ? bowler.deck.drawPile.pop() : this.current.bowlingDeck.draw();
+    this.pendingDeliveryBlind = true;
+    this.phase = 'bat';
+  }
+
+  /** Can the batter play the top card of a pile (or the deck) unseen? */
+  canBatBlind(pileIndex = 0) {
+    if (!this.options.allowBlindDraw || this.phase !== 'bat') return false;
+    const inn = this.current;
+    if (inn.battingPiles) return (inn.battingPiles[pileIndex]?.deck.size || 0) > 0;
+    return inn.battingDeck.size > 0;
+  }
+
+  /**
+   * Batter plays the card at `index` in their hand; the ball is resolved.
+   * In piles mode, `refillPile` is the pile index to draw a replacement from
+   * (ignored, i.e. random, when the batterRefill option is 'random').
+   */
+  bat(index, { refillPile } = {}) {
     if (this.phase !== 'bat') throw new Error(`Cannot bat during phase "${this.phase}"`);
     const inn = this.current;
     const [shot] = inn.batterHand.splice(index, 1);
     if (!shot) throw new Error(`No batting card at index ${index}`);
+    // Draw the replacement now so the pile choice can't depend on the result.
+    let replacement;
+    if (inn.battingPiles) {
+      const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+      let pile = inn.battingPiles[refillPile];
+      if (this.options.batterRefill === 'random' || !pile || pile.deck.size === 0) {
+        pile = piles.length ? piles[Math.floor(this.rng() * piles.length)] : null;
+      }
+      replacement = pile ? pile.deck.draw() : null;
+    } else {
+      replacement = null; // drawn after discarding, so a small deck can recycle
+    }
+    return this.resolveBall(shot, false, replacement);
+  }
+
+  /** Batter plays the top card of a pile (or the deck) without seeing it first. */
+  batBlind(pileIndex = 0) {
+    if (!this.canBatBlind(pileIndex)) throw new Error('Cannot draw a blind shot now');
+    const inn = this.current;
+    const shot = inn.battingPiles ? inn.battingPiles[pileIndex].deck.draw() : inn.battingDeck.draw();
+    return this.resolveBall(shot, true, null);
+  }
+
+  resolveBall(shot, shotBlind, replacement) {
+    const inn = this.current;
     const delivery = this.pendingDelivery;
     const bowler = this.currentBowler;
 
@@ -319,6 +426,7 @@ export class Game {
       runs: raw.runs || 0,
       wicket: !!raw.wicket,
       extra: raw.extra || null, // e.g. 'wide' or 'no-ball': not a legal ball
+      winner: raw.winner || null, // 'bowler' | 'batter' | null, for display
       text: raw.text || '',
     };
 
@@ -338,6 +446,8 @@ export class Game {
       bowler: bowler ? bowler.name : null,
       delivery,
       shot,
+      deliveryBlind: this.pendingDeliveryBlind,
+      shotBlind,
       outcome,
       legal,
       score: `${inn.runs}/${inn.wickets}`,
@@ -345,27 +455,40 @@ export class Game {
     inn.log.push(ball);
     this.lastBall = ball;
     this.pendingDelivery = null;
+    this.pendingDeliveryBlind = false;
 
-    inn.battingDeck.discard(shot);
-    const s = inn.battingDeck.draw();
-    if (s) inn.batterHand.push(s);
-
-    if (bowler) bowler.deck.discard(delivery);
-    else {
-      inn.bowlingDeck.discard(delivery);
-      const b = inn.bowlingDeck.draw();
-      if (b) inn.bowlerHand.push(b);
+    // Batting cards
+    if (inn.battingPiles) {
+      inn.battingPiles.find((p) => p.id === shot.pile).deck.discard(shot);
+      if (replacement) inn.batterHand.push(replacement);
+    } else {
+      inn.battingDeck.discard(shot);
+      if (!shotBlind) {
+        const s = inn.battingDeck.draw();
+        if (s) inn.batterHand.push(s);
+      }
     }
 
+    // Bowling cards
     const overComplete = legal && inn.balls % 6 === 0;
-    if (bowler && overComplete) {
-      bowler.overs += 1;
-      // Unplayed cards go back to that bowler's pile for their next over.
-      bowler.deck.drawPile.push(...inn.bowlerHand.splice(0));
-      inn.lastOverBowler = inn.currentBowler;
-      inn.currentBowler = null;
-    } else if (bowler) {
-      this.fillBowlerHand();
+    if (bowler) {
+      bowler.deck.discard(delivery);
+      if (overComplete) {
+        bowler.overs += 1;
+        // Unplayed cards are shuffled back into that bowler's pile.
+        bowler.deck.drawPile.push(...inn.bowlerHand.splice(0));
+        shuffle(bowler.deck.drawPile, this.rng);
+        inn.lastOverBowler = inn.currentBowler;
+        inn.currentBowler = null;
+      } else {
+        this.fillBowlerHand();
+      }
+    } else {
+      inn.bowlingDeck.discard(delivery);
+      if (!ball.deliveryBlind) {
+        const b = inn.bowlingDeck.draw();
+        if (b) inn.bowlerHand.push(b);
+      }
     }
 
     this.checkEndOfInnings(overComplete);

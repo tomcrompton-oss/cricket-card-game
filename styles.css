@@ -189,3 +189,84 @@ button.card:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 .swatch { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 3px; margin-right: 0.4rem; vertical-align: middle; }
 .rules-table td { text-align: left; }
 .rules-table td[class^='cell-'] { text-align: center; }
+
+/* Card corner result and score */
+.card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.3rem; }
+.corner {
+  font-size: 0.8rem;
+  font-weight: 800;
+  min-width: 1.9rem;
+  height: 1.6rem;
+  padding: 0 0.35rem;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8e6dc;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.corner.w { background: var(--accent); color: #fff; }
+.corner.dot { background: #e8e6dc; color: var(--muted); }
+.corner.runs { background: #d5ecd9; color: var(--pitch-dark); }
+.corner.b4 { background: #2763b8; color: #fff; }
+.corner.b6 { background: #6a2fb8; color: #fff; }
+.card-score { margin-top: auto; font-size: 1.6rem; font-weight: 800; line-height: 1; }
+.card-score small { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+
+.card.won { box-shadow: 0 0 0 3px #f1c40f, 0 4px 10px rgba(0, 0, 0, 0.2); }
+.card.lost { opacity: 0.45; }
+.card.selected { box-shadow: 0 0 0 3px #f1c40f; transform: translateY(-6px); }
+.reveal-slot { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
+.blind-tag { font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+.card.facedown { justify-content: center; align-items: center; text-align: center; color: #fff; }
+.card.facedown .kind { color: #fff; background: rgba(0, 0, 0, 0.45); padding: 0.15rem 0.4rem; border-radius: 4px; align-self: center; }
+.facedown-sub { font-size: 0.8rem; font-weight: 600; background: rgba(0, 0, 0, 0.45); padding: 0.15rem 0.4rem; border-radius: 4px; }
+.card.facedown:not(.colored) { background: repeating-linear-gradient(45deg, #566573, #566573 8px, #6c7a89 8px, #6c7a89 16px); border-color: #566573; }
+.hand-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 0.25rem; }
+.hand.piles { margin-top: 0; }
+button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; }
+
+/* Over row: the winning cards laid out like a scorecard line */
+.over-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.over-head h2 { margin-bottom: 0.5rem; }
+.over-row { display: grid; grid-template-columns: repeat(6, minmax(0, 5.5rem)); gap: 0.5rem; }
+.mini-card {
+  border: 2px solid var(--card-color, var(--border));
+  border-radius: 8px;
+  background: var(--surface);
+  min-height: 4.6rem;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  position: relative;
+}
+.mini-card .corner { align-self: flex-end; }
+.mini-name { font-size: 0.72rem; font-weight: 600; line-height: 1.15; }
+.mini-score { position: absolute; left: 0.35rem; top: 0.3rem; font-weight: 800; font-size: 0.9rem; color: var(--card-color, var(--muted)); }
+.mini-card.empty { border-style: dashed; background: transparent; }
+.mini-card.plain { justify-content: center; align-items: center; }
+.mini-card.plain .corner { align-self: center; }
+
+.scorecard-over { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.75rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid #eee; }
+.scorecard-over .over-row { grid-template-columns: repeat(auto-fill, minmax(4.5rem, 5.5rem)); }
+.scorecard-over .mini-card { min-height: 3.6rem; }
+.scorecard-label { font-size: 0.85rem; }
+
+@media (max-width: 520px) {
+  .over-row { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; }
+  .mini-name { display: none; }
+  .mini-card { min-height: 3.4rem; }
+  .scorecard-over { grid-template-columns: 1fr; gap: 0.3rem; }
+}
+
+@media (max-width: 520px) {
+  .reveal { gap: 0.5rem; }
+  .reveal-slot .card, .reveal > .card { width: 8rem; }
+  .mini-card { padding: 0.2rem; }
+  .mini-card .corner { min-width: 0; width: 100%; font-size: 0.7rem; height: 1.3rem; }
+  .mini-score { position: static; font-size: 0.8rem; text-align: center; }
+  .mini-card:not(.plain) { justify-content: space-between; }
+}

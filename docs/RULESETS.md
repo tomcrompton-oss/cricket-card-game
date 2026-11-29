@@ -35,9 +35,16 @@ export default {
   // ...OR buildBowlingDeck (one shared deck, the bowling player holds a hand).
   // buildBowlingDeck(options, rng) { return [{ kind: 'delivery', name: 'Yorker' }]; },
 
-  buildBattingDeck(options, rng) {
-    return [{ kind: 'shot', name: 'Drive', category: 'attacking', text: 'Attacking' }];
+  // Batting: provide EITHER buildBattingPiles (separate piles; the batter refills
+  // from a pile of their choice and can play the top of any pile unseen)...
+  buildBattingPiles(options, rng) {
+    return [
+      { id: 'attacking', name: 'Attacking', color: '#b9770e',
+        cards: [{ name: 'Drive', score: 5, runs: 4, corner: '4' }] },
+    ];
   },
+  // ...OR buildBattingDeck (one shared deck).
+  // buildBattingDeck(options, rng) { return [{ kind: 'shot', name: 'Drive' }]; },
 
   // Decide what happens when a delivery meets a shot.
   // `bowler` is set when using buildBowlers. `rng()` gives a random number in [0, 1).
@@ -46,6 +53,7 @@ export default {
       runs: 4,              // runs scored
       wicket: false,        // true if the batter is out
       extra: null,          // 'wide' or 'no-ball': runs count but the ball doesn't
+      winner: 'batter',     // 'bowler' | 'batter': that card is laid in the over row
       text: 'Driven for four.',
     };
   },
@@ -54,6 +62,9 @@ export default {
   rulesHtml(options) { return '<p>...</p>'; },
 };
 ```
+
+Card fields the UI knows about: `name`, `text`, `score` (shown big, "/10"),
+`corner` (the result badge in the top-right, e.g. `W`, `Dot`, `4`).
 
 Cards can carry any extra fields you like (`threat`, `value`, `category`,
 ...). The engine copies them through untouched, so `resolve` can use them.
@@ -65,10 +76,12 @@ Cards can carry any extra fields you like (`threat`, `value`, `category`,
 | `overs` | Overs per innings |
 | `wickets` | Wickets per innings |
 | `handSize` | Cards in the batter's hand (and the bowler's, in single-deck mode) |
+| `allowBlindDraw` | Players may play the top card of a pile unseen instead of a card from hand |
 | `bowlerCardVisible` | Batter sees the delivery before choosing a shot |
 | `passScreens` | "Pass the device" screens between turns |
 | `maxOversPerBowler` | (bowlers mode) over limit per bowler |
-| `bowlerHandSize` | (bowlers mode) cards the bowler chooses from each ball; 0 = all their remaining cards |
+| `bowlerHandSize` | (bowlers mode) bowler's hand size, drawn from their pile; 0 = all their remaining cards |
+| `batterRefill` | (piles mode) `choose` or `random`: where the batter's replacement card comes from |
 
 ## Checking a change
 

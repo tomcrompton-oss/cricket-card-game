@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node tools/simulate.js                       # every ruleset, default options
-//   node tools/simulate.js matchup games=5000 overs=5 edgeChance=10
+//   node tools/simulate.js basic games=5000 bowlerHandSize=4 blindChance=0.3
 //
 // Any option key from the ruleset (or the common options) can be passed as key=value.
 
@@ -20,7 +20,10 @@ for (const a of args) {
   else ids.push(a);
 }
 const games = Number(overrides.games || 2000);
+// Chance that a random player plays the top card of a pile unseen instead of from hand.
+const blindChance = Number(overrides.blindChance ?? 0.2);
 delete overrides.games;
+delete overrides.blindChance;
 
 const rulesets = ids.length ? ids.map((id) => getRuleset(id) || fail(`Unknown ruleset "${id}"`)) : RULESETS;
 
@@ -41,12 +44,19 @@ for (const ruleset of rulesets) {
     const game = new Game({ ruleset, options: overrides, seed: `sim-${ruleset.id}-${g}` });
     options = game.options;
     while (game.phase !== 'gameOver') {
+      const inn = game.current;
       if (game.phase === 'chooseBowler') {
         const ok = game.availableBowlers();
         game.chooseBowler(ok[randomIndex(ok.length, game.rng)]);
-      } else if (game.phase === 'bowl') game.bowl(randomIndex(game.current.bowlerHand.length, game.rng));
-      else if (game.phase === 'bat') game.bat(randomIndex(game.current.batterHand.length, game.rng));
-      else if (game.phase === 'inningsOver') game.nextInnings();
+      } else if (game.phase === 'bowl') {
+        if (game.canBowlBlind() && game.rng() < blindChance) game.bowlBlind();
+        else game.bowl(randomIndex(inn.bowlerHand.length, game.rng));
+      } else if (game.phase === 'bat') {
+        const piles = inn.battingPiles ? inn.battingPiles.length : 1;
+        const p = randomIndex(piles, game.rng);
+        if (game.canBatBlind(p) && game.rng() < blindChance) game.batBlind(p);
+        else game.bat(randomIndex(inn.batterHand.length, game.rng), { refillPile: randomIndex(piles, game.rng) });
+      } else if (game.phase === 'inningsOver') game.nextInnings();
     }
     const first = game.innings[0];
     stats.runs.push(first.runs);

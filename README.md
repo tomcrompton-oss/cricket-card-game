@@ -27,9 +27,31 @@ bookmark or share a link to a particular rules variant.
 
 | Ruleset | Summary |
 | --- | --- |
-| **Bowlers & shots** (default) | 10 overs a side. Five bowlers (Pace, Swing, Seam, Off Spinner, Leg Spinner), each a colour with 12 delivery cards, so 2 overs each. The bowling player picks a bowler every over (no bowler bowls two overs in a row). The batter answers with Defensive, Controlled or Attacking shots. **How a ball is resolved is a placeholder for now.** |
+| **Basic game** (default) | The main design, described below. |
 | Matchup table | Quick example: 6 delivery types vs 6 shot types, with a fixed result table. |
 | High card | Quick example: numbered cards; beat the bowler's number to score. |
+
+### Basic game
+
+- 10 overs a side. Five bowlers, each with its own colour and 12 delivery
+  cards: Pace, Swing, Seam, Off Spinner, Leg Spinner. That's 2 overs per bowler.
+- Each over, the bowling player picks a bowler (never the same bowler two overs
+  in a row) and draws 3 cards from that bowler's pile. Each ball they play a
+  card from their hand, or the top card of the pile without looking.
+- The batter holds 3 cards from three piles: **Defensive** (Dot or 1),
+  **Controlled** (1–4) and **Attacking** (4 or 6). Each ball they play a card from
+  their hand, or the top card of any pile without looking. After playing from
+  their hand they choose which pile to draw a replacement from.
+- Every card has a **score out of 10** and a **result in the top-right corner**.
+  The higher score wins and the winning card's result happens: W or Dot for a
+  delivery, runs for a shot. Bowling scores are even and batting scores odd, so
+  there are no draws.
+- The winning card is laid in the over's row. Six cards make an over and read
+  like a scorecard line. The scorecard panel keeps every over.
+
+The card list is placeholder data in
+[`src/rulesets/basic-cards.js`](src/rulesets/basic-cards.js). Edit names, scores
+and results there. Special rules for individual deliveries are still to be decided.
 
 See [docs/RULESETS.md](docs/RULESETS.md) for how to add or change a ruleset.
 
@@ -44,7 +66,7 @@ node tools/simulate.js
 ```
 
 ```bash
-node tools/simulate.js bowlers-and-shots games=5000 matchupBonus=2 attackingCards=20
+node tools/simulate.js basic games=5000 bowlerHandSize=4 blindChance=0.3
 ```
 
 ## Tests
