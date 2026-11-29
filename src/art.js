@@ -39,7 +39,9 @@ const MOVEMENT = {
 const TYPE_MOVEMENT = { swing: { air: -4 }, seam: { pitch: 3 }, offspin: { pitch: 5 }, legspin: { pitch: -6 } };
 
 export function deliveryArt(c) {
-  const length = LENGTHS[c.name] || 'good';
+  const length = c.length || LENGTHS[c.name] || 'good';
+  const line = c.line || 'middle';
+  const lx = { off: -3, middle: 0, leg: 3 }[line] || 0; // which stump, left to right
   const move = MOVEMENT[c.name] || TYPE_MOVEMENT[c.type] || {};
   const air = move.air || 0;
   const pitch = move.pitch || 0;
@@ -51,11 +53,14 @@ export function deliveryArt(c) {
   // Where the ball ends up, by result.
   let end;
   let after = null; // deflection after an edge
-  if (c.result === 'W') end = [50, 10];
+  if (c.result === 'W') end = [50 + lx, 10];
   else if (c.result === 'chance') {
-    end = [45.5, 9];
-    after = [31, 1];
-  } else end = length === 'short' ? [47, -1] : [42, 1];
+    // An edge: towards slip, or to leg slip off a leg-side ball.
+    end = [line === 'leg' ? 54.5 : 45.5 + lx * 0.4, 9];
+    after = line === 'leg' ? [70, 1] : [31, 1];
+  } else if (line === 'leg') end = [58, 1];
+  else if (line === 'middle' || length === 'short') end = [49, -1];
+  else end = [42, 1];
 
   // Work back from the end to the bounce point, taking off the movement off the pitch.
   const frac = noBounce ? 0 : (bounceY - end[1]) / (R[1] - end[1]);
@@ -71,12 +76,12 @@ export function deliveryArt(c) {
   const stumps = hit
     ? `<g class="stumps hit"><line x1="47" y1="14" x2="45.5" y2="4.5"/><line x1="50" y1="14" x2="51.5" y2="4.6"/><line x1="53" y1="14" x2="55" y2="5"/>
        <line class="bail" x1="43" y1="1.5" x2="46" y2="0.2"/><line class="bail" x1="54" y1="0.5" x2="57.5" y2="1.8"/>
-       <path class="burst" d="M50 9 l-6 -3 M50 9 l6 -4 M50 9 l-7 2 M50 9 l7 1.5"/></g>`
+       <path class="burst" d="M${50 + lx} 9 l-6 -3 M${50 + lx} 9 l6 -4 M${50 + lx} 9 l-7 2 M${50 + lx} 9 l7 1.5"/></g>`
     : `<g class="stumps"><line x1="47" y1="14" x2="47" y2="4.5"/><line x1="50" y1="14" x2="50" y2="4.5"/><line x1="53" y1="14" x2="53" y2="4.5"/>
        <line class="bail" x1="46.5" y1="4.3" x2="50" y2="4.3"/><line class="bail" x1="50" y1="4.3" x2="53.5" y2="4.3"/></g>`;
   const ball = after || end;
-  const edge = c.result === 'chance' ? `<path class="spark" d="M45.5 9 l-2 -1.6 M45.5 9 l0.4 -2.6 M45.5 9 l-2.6 0.6"/>` : '';
-  const gloves = c.result === 'dot' ? `<g class="gloves"><ellipse cx="41" cy="1.5" rx="3" ry="2"/></g>` : '';
+  const edge = c.result === 'chance' ? `<path class="spark" d="M${end[0]} 9 l-2 -1.6 M${end[0]} 9 l0.4 -2.6 M${end[0]} 9 l-2.6 0.6"/>` : '';
+  const gloves = c.result === 'dot' ? `<g class="gloves"><ellipse cx="${f(end[0] - 0.5)}" cy="1.5" rx="3" ry="2"/></g>` : '';
   return `<svg class="art art-delivery" viewBox="0 0 100 64" aria-hidden="true">
     <rect class="grass" x="0" y="0" width="100" height="64"/>
     <polygon class="strip" points="38,0 62,0 79,64 21,64"/>
@@ -138,6 +143,16 @@ const SHOT_POSE = {
   Ramp: 'sweep',
   Loft: 'loft',
   Slog: 'loft',
+  'Shoulder Arms': 'leave',
+  'Dead Bat': 'defence',
+  'Pad Away': 'defence',
+  'Drop and Run': 'defence',
+  'Back-Foot Drive': 'cut',
+  Drive: 'drive',
+  Heave: 'loft',
+  Scoop: 'sweep',
+  'Switch Hit': 'pull',
+  'Upper Cut for Six': 'loft',
 };
 
 export function shotArt(c) {

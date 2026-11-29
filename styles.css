@@ -509,3 +509,12 @@ button.card.in-hand:hover, button.card.can-play:hover { transform: translateY(-1
 .slot-card { display: flex; align-items: center; justify-content: center; border: 2px dashed rgba(255, 255, 255, 0.4); background: transparent; box-shadow: none; }
 .hand-row .card.turned + .card, .hand-row .card.turned + .slot-card { margin-left: 0.55rem; }
 .hand-row .slot-card + .slot-card { margin-left: 0.55rem; }
+.hand-card { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+.card.selected { box-shadow: 0 0 0 3px var(--highlight); }
+.dice-row { display: flex; align-items: center; justify-content: center; gap: 0.6rem; margin-bottom: 0.4rem; color: var(--on-dark); font-weight: 600; }
+.die { width: 2.6rem; height: 2.6rem; }
+.die rect { fill: #fdfbf4; stroke: #1d2a1f; stroke-width: 0.12; }
+.die circle { fill: #1d2a1f; }
+.stack-card .card-top .kind { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stack-card .card-top { gap: 0.25rem; }
+.stack-card .outcome-chip { margin-left: 0; }

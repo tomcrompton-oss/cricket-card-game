@@ -41,7 +41,8 @@ bookmark or share a link to a particular rules variant.
 
 | Ruleset | Summary |
 | --- | --- |
-| **Basic game** (default) | The main design, described below. |
+| **Four shots** (default) | Squads with four shot types, line and length, 24-card bowling packs and three batting forms (below). |
+| **Basic game** | The main design, described below. |
 | **Squads** | The Basic game played with a players deck (below). |
 | Matchup table | Quick example: 6 delivery types vs 6 shot types, with a fixed result table. |
 | High card | Quick example: numbered cards; beat the bowler's number to score. |
@@ -89,6 +90,30 @@ bookmark or share a link to a particular rules variant.
   gave its loss result goes in upside down, so that result reads the right way
   up. Six cards make an over and read like a scorecard line. The scorecard
   panel keeps every over.
+
+### Four shots
+
+Squads, plus:
+
+- **Four batting piles:** Defensive (leaves and blocks), Controlled (drop and
+  run, nudges, glances), Attacking (drives, cuts, pulls) and Slog (lofts, hooks,
+  slog sweeps). Defensive cards score highest but make few runs; slogs score
+  lowest, win 4s and 6s, and are often out when beaten.
+- **Line and length:** every delivery has a length (short, good, full) and a
+  line (off, middle, leg). Shot cards are +1 or -1 against some of them (e.g.
+  Pull +1 v short, -1 v full); good length and middle line never change a score.
+- **24-card bowling packs** (each delivery twice, on different lines).
+- **Batting forms** (settings): *hand* (hold your batting score in cards; swap
+  one card per ball), *turn over* (no hand: turn over as many piles as your
+  batting score and play one), and *dice* (cards have no numbers: both players
+  roll a die and add the +1/-1s). A per-shot-type modifier setting
+  (`typeMods`) adds a fixed bonus or penalty to each shot type.
+
+Batting and bowling averages by role, without innings situation:
+
+```bash
+node tools/isolated.js four-shots trials=1000 battingStyle=turnOver
+```
 
 ### Squads (players deck)
 

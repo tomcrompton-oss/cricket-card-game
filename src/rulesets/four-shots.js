@@ -1,0 +1,220 @@
+// "Four shots" ruleset: Squads with four batting piles and line and length.
+//
+// - Batting piles: Defensive (leaves, blocks), Controlled (drop and run,
+//   nudges), Attacking (drives, cuts, pulls) and Slog (lofts, hooks, slog
+//   sweeps). Defensive cards score highest and make few runs; slogs score
+//   lowest, win 4s and 6s, and are often out when beaten.
+// - Every delivery has a length (short / good / full) and a line (off /
+//   middle / leg). Shot cards carry +1 / -1 against lines and lengths;
+//   good length and middle line never change a score.
+// - Bowlers have 24 cards each (2 overs use 12), so a second over isn't made
+//   of leftovers.
+// - Batting forms (settings): a hand with one swap per ball; turn over (no
+//   hand); and dice scoring, where cards have no numbers and each player
+//   rolls a die after both cards are down.
+//
+// Players, strengths and weaknesses, chances and fielding are the Squads rules.
+
+import squads, { battingMod, bowlingMod } from './squads.js';
+import { contest, resolveContest, resultLabel } from './basic.js';
+import { STYLE } from './basic-cards.js';
+import { BOWLERS, BATTING_PILES, parseMods } from './four-shots-cards.js';
+
+const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
+const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
+const TAG_NAMES = { ...LENGTH_NAMES, ...LINE_NAMES };
+const TYPES = Object.fromEntries(BOWLERS.map((b) => [b.id, b]));
+
+/** +1 / -1 from a shot card against the delivery's line and length. */
+export function shotMod(shot, delivery) {
+  const m = shot.mods || {};
+  return (m[delivery.length] || 0) + (m[delivery.line] || 0);
+}
+
+/** e.g. '+1 Full · -1 Short' */
+export function modsText(mods) {
+  return Object.entries(mods || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `${v > 0 ? '+1' : '-1'} ${TAG_NAMES[k] || k}`)
+    .join(' · ');
+}
+
+// For player traits that name a shot type, a slog counts as an attacking shot.
+const traitShot = (shot) => ({ pile: shot.pile === 'slog' ? 'attacking' : shot.pile || shot.category });
+
+const PILE_ORDER = ['defensive', 'controlled', 'attacking', 'slog'];
+
+/** Per-shot-type modifier from the typeMods option, e.g. "2,1,0,-1" (Defensive, Controlled, Attacking, Slog). */
+export function typeMod(shot, options = {}) {
+  const parts = String(options.typeMods || '0,0,0,0').split(',').map((x) => Number(x) || 0);
+  const i = PILE_ORDER.indexOf(shot.pile || shot.category);
+  return i >= 0 ? parts[i] || 0 : 0;
+}
+
+function mods({ delivery, shot, batter, bowler, options }) {
+  return {
+    dMod: bowlingMod(bowler?.player, delivery, traitShot(shot)),
+    sMod: battingMod(batter, delivery) + shotMod(shot, delivery) + typeMod(shot, options),
+  };
+}
+
+const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
+
+export default {
+  ...squads,
+  id: 'four-shots',
+  name: 'Four shots (line and length)',
+  description:
+    'Squads with four batting piles (Defensive, Controlled, Attacking, Slog), deliveries with a line and length, shots that are +1/-1 against them, 24-card bowling packs, and a choice of batting forms.',
+
+  defaults: {
+    ...squads.defaults,
+    battingStyle: 'turnOver',
+    eyeIn: false,
+    threeChoices: false,
+    allowBlindDraw: false,
+    swapPerBall: true,
+    scoring: 'cards',
+  },
+  hideOptions: [...squads.hideOptions, 'threeChoices'],
+
+  options: [
+    ...squads.options,
+    {
+      key: 'scoring',
+      label: 'How a ball is decided',
+      type: 'select',
+      default: 'cards',
+      choices: [
+        { value: 'cards', label: 'Card scores (1-5) plus strengths, weaknesses and line/length' },
+        { value: 'dice', label: 'Dice: cards have no numbers; each player rolls a die, plus the same +1/-1s' },
+      ],
+    },
+    {
+      key: 'typeMods',
+      label: 'Score change printed on each shot type (Defensive, Controlled, Attacking, Slog)',
+      type: 'text',
+      default: '0,0,0,0',
+      pattern: '^\\s*-?\\d+(\\s*,\\s*-?\\d+){3}\\s*$',
+    },
+  ],
+
+  /** Hand or turn-over slots: one free pick per batting point, plus a "+1 card" strength's pile. */
+  battingSlots(p) {
+    const base = Array(p.bat).fill(null);
+    return p.strength.extra ? [...base, p.strength.extra] : base;
+  },
+
+  buildBattingPiles() {
+    return BATTING_PILES.map((p) => ({
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      cards: p.cards.map(([name, score, win, lose, modText]) => {
+        const m = parseMods(modText);
+        return {
+          name,
+          score,
+          win,
+          lose,
+          runs: win,
+          mods: m,
+          category: p.id,
+          corner: resultLabel(win),
+          cornerLose: resultLabel(lose),
+          text: modsText(m),
+        };
+      }),
+    }));
+  },
+
+  buildBowlers(options, rng, { squad } = {}) {
+    return squad
+      .filter((p) => p.bowlType)
+      .map((p) => {
+        const type = TYPES[p.bowlType];
+        return {
+          id: p.id,
+          name: p.name,
+          typeName: type.name,
+          color: type.color,
+          handSize: p.bowl,
+          player: p,
+          text: `${type.name} · hand of ${p.bowl} · ${p.strength.text}, ${p.weakness.text}`,
+          cards: type.cards.map(([name, score, result, length, line]) => ({
+            name,
+            score,
+            result,
+            length,
+            line,
+            style: STYLE[type.id],
+            type: type.id,
+            corner: resultLabel(result),
+            text: `${LENGTH_NAMES[length]} · ${LINE_NAMES[line]}`,
+          })),
+        };
+      });
+  },
+
+  scoreToBeat({ delivery, pile, batter, bowler }) {
+    const m = bowlingMod(bowler?.player, delivery, traitShot({ pile }));
+    return delivery.score + m - battingMod(batter, delivery);
+  },
+
+  /**
+   * Who wins and the result. With dice scoring, `dice` is [bowler's roll,
+   * batter's roll] and replaces the card scores.
+   */
+  contest({ delivery, shot, options, batter, bowler, dice }) {
+    const { dMod, sMod } = mods({ delivery, shot, batter, bowler, options });
+    if (options.scoring === 'dice') {
+      const [dd, sd] = dice || [0, 0];
+      return contest({ delivery: { ...delivery, score: dd }, shot: { ...shot, score: sd }, options, dMod, sMod });
+    }
+    return contest({ delivery, shot, options, dMod, sMod });
+  },
+
+  resolve({ delivery, shot, options, field, batter, bowler, rng }) {
+    const { dMod, sMod } = mods({ delivery, shot, batter, bowler, options });
+    const dice = options.scoring === 'dice' ? [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)] : null;
+    const d = dice ? { ...delivery, score: dice[0] } : delivery;
+    const s = dice ? { ...shot, score: dice[1] } : shot;
+    const c = contest({ delivery: d, shot: s, options, dMod, sMod });
+    const out = resolveContest(c, { delivery: d, shot: s, field, dNote: dMod ? ` ${sign(dMod)}` : '', sNote: sMod ? ` ${sign(sMod)}` : '' });
+    if (dice) out.text = `Dice ${dice[0]} v ${dice[1]}. ${out.text}`;
+    return { ...out, dice };
+  },
+
+  rulesHtml(options) {
+    const pileRows = BATTING_PILES.map(
+      (p) =>
+        `<tr><th><span class="swatch" style="background:${p.color}"></span>${p.name}</th>
+         <td>${p.cards.map(([n, s, w, l, m]) => `${n} ${options.scoring === 'dice' ? '' : s}<b>/${w}</b>${l === 'W' ? '<b>W</b>' : l === 'chance' ? '<b>C</b>' : ''}${m ? ` <small>(${modsText(parseMods(m))})</small>` : ''}`).join(', ')}</td></tr>`,
+    ).join('');
+    const form = {
+      hand: `<b>Batting from a hand:</b> a player holds as many cards as their batting score. Before each ball they may
+        ${options.swapPerBall ? 'throw away one card and draw a replacement from any pile, then' : ''} play a card; after the ball they draw a
+        replacement from a pile of their choice.`,
+      turnOver: `<b>No batting hand:</b> after the delivery, the batter picks as many piles as their batting score and turns
+        over the top card of each (a "+1 card" strength adds one from that pile), then plays one; the rest are discarded.`,
+    }[options.battingStyle];
+    return `
+      <ol>
+        <li><b>Teams</b> as in Squads: 6 batters, 2 all-rounders, 3 bowlers each, dealt at random; choose each batter as they come in.</li>
+        <li><b>Bowling:</b> each bowler has a 24-card pack of their type (2 overs use 12). Every delivery has a <b>length</b>
+          (short, good, full) and a <b>line</b> (off, middle, leg).</li>
+        <li>${form}</li>
+        <li><b>Four shot types:</b> Defensive (leaves and blocks), Controlled (drop and run, nudges), Attacking (drives, cuts,
+          pulls) and Slog (lofts, hooks, slog sweeps). Shot cards are +1 or -1 against some lines and lengths; good length and
+          middle line never change a score.</li>
+        <li>${
+          options.scoring === 'dice'
+            ? '<b>Dice:</b> cards have no numbers. Once both cards are down, each player rolls a die; add the +1/-1s from line and length and from strengths and weaknesses.'
+            : 'Card scores 1-5, plus line and length and strengths and weaknesses.'
+        } Higher wins (the shot's runs); equal is a draw (the better of the delivery's result and the shot's loss result);
+          lower loses (the worse of the two). A chance draws a fielding card.</li>
+      </ol>
+      <p><b>Batting piles</b> (name, score<b>/runs if it wins</b>, <b>W</b> or <b>C</b> if losing is a wicket or chance):</p>
+      <div class="table-scroll"><table class="rules-table"><tbody>${pileRows}</tbody></table></div>`;
+  },
+};

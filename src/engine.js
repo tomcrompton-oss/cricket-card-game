@@ -81,6 +81,12 @@ export const BOWLER_OPTIONS = [
 /** Extra options used when a ruleset has separate batting piles. */
 export const EYE_OPTIONS = [
   {
+    key: 'swapPerBall',
+    label: 'Batting from a hand: before each ball the batter may throw away one card and draw a replacement',
+    type: 'boolean',
+    default: false,
+  },
+  {
     key: 'battingStyle',
     label: 'How the batter gets their shot cards',
     type: 'select',
@@ -604,6 +610,7 @@ export class Game {
   beginShot() {
     const inn = this.current;
     inn.revealed = [];
+    inn.swapped = false;
     if (!this.turnOver) return;
     this.revealSlots(inn).forEach((pileId, slot) => {
       if (pileId) this.revealFrom(inn, inn.battingPiles.find((p) => p.id === pileId), slot);
@@ -687,6 +694,36 @@ export class Game {
   /** Can the batter see (and so play) this hand card? */
   isFaceUp(card, inn = this.current) {
     return !this.options.eyeIn || inn.faceUp.has(card.uid) || inn.peeked === card.uid;
+  }
+
+  /** (swapPerBall) Can the batter throw away this hand card and draw a replacement this ball? */
+  canSwap(index) {
+    const inn = this.current;
+    return !!(this.options.swapPerBall && this.phase === 'bat' && !this.turnOver && !inn.swapped && inn.batterHand[index]);
+  }
+
+  /** Piles a swapped card may be replaced from: its slot's pile if fixed, otherwise any. */
+  swapPiles(index) {
+    const inn = this.current;
+    const card = inn.batterHand[index];
+    const fixed = card && inn.slots && card.slot != null ? inn.slots[card.slot] : null;
+    return inn.battingPiles.filter((p) => p.deck.size > 0 && (!fixed || p.id === fixed)).map((p) => p.index);
+  }
+
+  /** The batter throws away a hand card and draws a replacement (once per ball). */
+  swapCard(index, pileIndex) {
+    if (!this.canSwap(index)) throw new Error('Cannot swap a card now');
+    if (!this.swapPiles(index).includes(pileIndex)) throw new Error(`Cannot draw the replacement from pile ${pileIndex}`);
+    const inn = this.current;
+    const [old] = inn.batterHand.splice(index, 1);
+    inn.battingPiles.find((p) => p.id === old.pile).deck.discard(old);
+    const fresh = inn.battingPiles[pileIndex].deck.draw();
+    if (old.slot != null) fresh.slot = old.slot;
+    inn.batterHand.push(fresh);
+    sortByPile(inn);
+    inn.swapped = true;
+    this.updateFaces(inn);
+    return fresh;
   }
 
   /** Can the batter look at a face-down card now? */
@@ -886,6 +923,7 @@ export class Game {
       delivery,
       shot,
       fielding: raw.fielding || null,
+      dice: raw.dice || null, // (dice scoring) [bowler's roll, batter's roll]
       batter: facing.number, // who faced the ball (batting position)
       batterRole: facing.role,
       batterName: inn.batter ? inn.batter.name : null,

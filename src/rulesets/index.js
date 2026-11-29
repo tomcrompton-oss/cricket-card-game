@@ -4,10 +4,11 @@
 
 import basic from './basic.js';
 import squads from './squads.js';
+import fourShots from './four-shots.js';
 import matchup from './matchup.js';
 import highCard from './high-card.js';
 
-export const RULESETS = [basic, squads, matchup, highCard];
+export const RULESETS = [fourShots, basic, squads, matchup, highCard];
 
 export function getRuleset(id) {
   return RULESETS.find((r) => r.id === id) || null;

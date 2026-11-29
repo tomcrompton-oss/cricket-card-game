@@ -316,6 +316,10 @@ function battingZone(inn) {
   const piles = (inn.battingPiles || [])
     .map((p, i) => {
       const reveal = mine && turnOver && game.canReveal(i);
+      const swapTo = mine && ui.swap != null && game.canSwap(ui.swap) && game.swapPiles(ui.swap).includes(i);
+      if (swapTo) {
+        return pileCard({ origin: `bat-pile-${p.id}`, color: p.color, label: p.name, count: p.deck.size, hint: 'Draw the replacement from here', attrs: `data-swap-pile="${i}"` });
+      }
       const can = mine && !turnOver && game.canBatBlind(i);
       return pileCard({
         origin: `bat-pile-${p.id}`,
@@ -417,7 +421,9 @@ function centreView(inn) {
   const anyDown = game.options.eyeIn && inn.batterHand.some((c) => !game.isFaceUp(c));
   const choices = game.options.threeChoices
     ? 'You have three choices, one per shot type: the card you hold of that type (a face-down card is played unseen), or the top card of that pile.'
-    : `Play a face-up card${game.options.allowBlindDraw ? ', or the top card of a pile unseen' : ''}.`;
+    : `Play a card from your hand${game.options.allowBlindDraw ? ', or the top card of a pile unseen' : ''}.${
+        game.options.swapPerBall && !inn.swapped ? ' You may first swap one card: throw it away and draw a replacement from a pile.' : ''
+      }`;
   const look = anyDown && inn.peeked == null ? ' You may look at one face-down card first.' : '';
   const target = game.options.bowlerCardVisible && d.score != null ? `To win, your shot must score more than ${scoreToBeatText(inn)}.` : 'The delivery is face down.';
   return `<div class="centre-prompt"><h2>${esc(game.batterName)}, play a shot</h2>
@@ -439,6 +445,7 @@ function resultView(b) {
       ${b.fielding ? `<span class="vs">chance</span><div class="slot">${card(b.fielding, { extraClass: rc === 'fielding' ? 'won' : 'lost' })}<span class="blind-tag">fielding card</span></div>` : ''}
     </div>
     <div class="centre-result">
+      ${b.dice ? `<div class="dice-row"><span>Bowler</span>${die(b.dice[0])}<span class="vs">v</span>${die(b.dice[1])}<span>Batter</span></div>` : ''}
       <p class="outcome ${b.outcome.wicket ? 'w' : ''}">Ball ${esc(b.over)}: ${esc(b.outcome.text)}</p>
       ${endNotice(b)}
       ${game.pendingBatting ? battingChoice() : `<div class="actions"><button data-action="continue">${next}</button></div>`}
@@ -462,6 +469,14 @@ function chooseBowlerView(inn) {
     })
     .join('');
   return `<div class="centre-msg"><h2>${esc(game.bowlerName)}, who bowls over ${over}?</h2><div class="hand choose-row">${cards}</div></div>`;
+}
+
+/** A die face, drawn with pips. */
+function die(n) {
+  const pips = { 1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]], 5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]] }[n] || [];
+  return `<svg class="die" viewBox="0 0 4 4" role="img" aria-label="Rolled ${n}"><rect x="0.15" y="0.15" width="3.7" height="3.7" rx="0.7"/>${pips
+    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="0.36"/>`)
+    .join('')}</svg>`;
 }
 
 /** A face-down card (the back), optionally carrying a card's uid so it can move and flip. */
@@ -576,7 +591,7 @@ function card(c, { button = false, index = -1, attrs = '', extraClass = '', chip
   const cls = `card ${c.kind} ${c.category || ''} ${c.color ? 'colored' : ''} ${extraClass}`;
   const corner = c.corner ? `<span class="corner ${cornerClass(c.corner)}">${esc(c.corner)}</span>` : '';
   const text = c.text && c.text !== kind ? `<span class="text">${esc(c.text)}</span>` : '';
-  const score = c.score != null ? `<span class="card-score">${esc(c.score)}<small>/${game.ruleset.maxScore || 10}</small></span>` : '';
+  const score = c.score != null && game.options.scoring !== 'dice' ? `<span class="card-score">${esc(c.score)}<small>/${game.ruleset.maxScore || 10}</small></span>` : '';
   // A batting card's loss result sits bottom left, upside down, so the card can be laid in the scorecard either way up.
   const lose = c.cornerLose
     ? `<span class="lose" title="Loss result"><span class="corner ${cornerClass(c.cornerLose)}">${esc(c.cornerLose)}</span><small>loss</small></span>`
@@ -669,7 +684,10 @@ function batterCard(c, i) {
   const inn = game.current;
   if (game.isFaceUp(c)) {
     const looked = inn.peeked === c.uid;
-    return card(c, { button: true, index: i, extraClass: `in-hand${looked ? ' peeked' : ''}` });
+    const face = card(c, { button: true, index: i, extraClass: `in-hand${looked ? ' peeked' : ''}${ui.swap === i ? ' selected' : ''}` });
+    if (!game.canSwap(i)) return face;
+    return `<div class="hand-card">${face}<div class="facedown-actions">
+      <button class="small secondary" data-swap="${i}">${ui.swap === i ? 'Cancel swap' : 'Swap'}</button></div></div>`;
   }
   const pile = inn.battingPiles.find((p) => p.id === c.pile);
   const peek = game.canPeek(i);
@@ -755,6 +773,7 @@ function ballLog() {
 
 function afterBat() {
   ui.showResult = true;
+  ui.swap = null;
 }
 
 /** Which side must act now ('bowler' or 'batter'), or null while a result is showing. */
@@ -795,6 +814,11 @@ function handle(target, d) {
     }
   } else if (d.refill != null && game.pendingBatting) {
     game.refillBatter(Number(d.refill));
+  } else if (d.swap != null && game.phase === 'bat') {
+    ui.swap = ui.swap === Number(d.swap) ? null : Number(d.swap);
+  } else if (d.swapPile != null && game.phase === 'bat' && ui.swap != null) {
+    game.swapCard(ui.swap, Number(d.swapPile));
+    ui.swap = null;
   } else if (d.reveal != null && game.phase === 'bat') {
     game.reveal(Number(d.reveal));
   } else if (d.revealed != null && game.phase === 'bat') {

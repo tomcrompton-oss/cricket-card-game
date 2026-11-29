@@ -77,8 +77,16 @@ function resultValue(result, ctx) {
 
 /** Expected value to the batter of `shot` against `delivery` (bowled by ctx.bowler). */
 export function shotValue(shot, delivery, ctx) {
-  const c = ctx.contest({ delivery, shot, options: ctx.options, batter: ctx.batter, bowler: ctx.bowler });
-  return resultValue(c.result, ctx);
+  const args = { delivery, shot, options: ctx.options, batter: ctx.batter, bowler: ctx.bowler };
+  if (ctx.options.scoring !== 'dice') return resultValue(ctx.contest(args).result, ctx);
+  // Dice: average over all 36 rolls (memoised per decision).
+  const key = `${delivery.uid ?? delivery.name}|${delivery.score}|${delivery.result}|${shot.uid ?? shot.name}|${ctx.batter?.id}|${ctx.bowler?.id}`;
+  const memo = (ctx.memo ||= new Map());
+  if (memo.has(key)) return memo.get(key);
+  let total = 0;
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) total += resultValue(ctx.contest({ ...args, dice: [a, b] }).result, ctx);
+  memo.set(key, total / 36);
+  return total / 36;
 }
 
 /** What a player can work out: fielding odds, who is batting and bowling, the rules. */
@@ -153,6 +161,22 @@ export function smartBatter(game, { wicketValue = 6, blindChance = 0.2 } = {}) {
     const typeValue = (i) => pileAverage(inn.battingPiles.find((p) => p.id === inn.batterHand[i].pile), delivery, ctx);
     const index = peekable.reduce((a, b) => (typeValue(b) > typeValue(a) ? b : a));
     return { type: 'peek', index };
+  }
+  // Swap: throw away one card and draw from a pile, if that beats the best card held
+  // (the batter sees the new card before playing, so it's worth the better of the two).
+  if (inn.batterHand.length && game.canSwap(0)) {
+    const vals = inn.batterHand.map((c) => (game.isFaceUp(c) ? shotValue(c, delivery, ctx) : -Infinity));
+    const bestNow = Math.max(...vals);
+    let swap = null;
+    inn.batterHand.forEach((c, i) => {
+      const others = Math.max(-Infinity, ...vals.filter((_, j) => j !== i));
+      for (const pi of game.swapPiles(i)) {
+        const cards = allCards(inn.battingPiles[pi].deck);
+        const ev = cards.reduce((a, x) => a + Math.max(others, shotValue(x, delivery, ctx)), 0) / cards.length;
+        if (ev > bestNow + 0.05 && (!swap || ev > swap.ev)) swap = { ev, index: i, pile: pi };
+      }
+    });
+    if (swap) return { type: 'swap', index: swap.index, pile: swap.pile };
   }
   inn.batterHand.forEach((shot, index) => {
     if (game.isFaceUp(shot)) consider(shotValue(shot, delivery, ctx), { type: 'bat', index });
@@ -355,6 +379,8 @@ export function apply(game, action) {
       return game.chooseBatter(action.index);
     case 'reveal':
       return game.reveal(action.pile);
+    case 'swap':
+      return game.swapCard(action.index, action.pile);
     case 'playRevealed':
       return game.playRevealed(action.index);
     case 'refill':

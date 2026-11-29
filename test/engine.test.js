@@ -6,6 +6,8 @@ import { BOWLERS, BATTING_PILES, FIELDING } from '../src/rulesets/basic-cards.js
 import { RULESETS } from '../src/rulesets/index.js';
 import squads, { battingMod, bowlingMod, playersDeck } from '../src/rulesets/squads.js';
 import { TRAITS } from '../src/rulesets/squads-cards.js';
+import fourShots, { shotMod, typeMod } from '../src/rulesets/four-shots.js';
+import { BOWLERS as FS_BOWLERS, BATTING_PILES as FS_PILES, parseMods } from '../src/rulesets/four-shots-cards.js';
 
 // Most Basic-game and Squads tests below cover batting hands; the turn-over
 // batting style (the current default) has its own tests further down.
@@ -675,6 +677,88 @@ test('turn over: full games finish with every strategy, in both rulesets', async
         assert.equal(game.phase, 'gameOver');
         for (const inn of game.innings) assert.equal(inn.batterHand.length, 0);
       }
+    }
+  }
+});
+
+// ------------------------------------------------------- four shots ----
+
+test('four shots: 24-card bowling packs with a third each of W, chance, dot; every delivery has a line and length', () => {
+  for (const b of FS_BOWLERS) {
+    assert.equal(b.cards.length, 24, b.name);
+    const count = (r) => b.cards.filter((c) => c[2] === r).length;
+    assert.deepEqual([count('W'), count('chance'), count('dot')], [8, 8, 8], b.name);
+    for (const [name, , , length, line] of b.cards) {
+      assert.ok(['short', 'good', 'full'].includes(length), `${name} length`);
+      assert.ok(['off', 'middle', 'leg'].includes(line), `${name} line`);
+    }
+  }
+});
+
+test('four shots: four batting piles; +/-1 only against off, leg, short or full', () => {
+  assert.deepEqual(FS_PILES.map((p) => p.id), ['defensive', 'controlled', 'attacking', 'slog']);
+  for (const p of FS_PILES) {
+    for (const [name, score, , , m] of p.cards) {
+      assert.ok(score >= 1 && score <= 5, name);
+      for (const [k, v] of Object.entries(parseMods(m))) {
+        assert.ok(['off', 'leg', 'short', 'full'].includes(k), `${name}: ${k}`);
+        assert.ok(v === 1 || v === -1);
+      }
+    }
+  }
+  assert.deepEqual(parseMods('full+ good- middle+ short-'), { full: 1, short: -1 }, 'good and middle never count');
+  const drive = { mods: { full: 1, short: -1 } };
+  assert.equal(shotMod(drive, { length: 'full', line: 'middle' }), 1);
+  assert.equal(shotMod(drive, { length: 'short', line: 'off' }), -1);
+  assert.equal(shotMod(drive, { length: 'good', line: 'middle' }), 0);
+  assert.equal(typeMod({ pile: 'slog' }, { typeMods: '2,1,0,-1' }), -1);
+});
+
+test('four shots: line and length change the contest', () => {
+  const game = new Game({ ruleset: fourShots, seed: 1 });
+  const delivery = { name: 'Bouncer', score: 3, result: 'W', length: 'short', line: 'middle' };
+  const pull = { name: 'Pull', score: 3, win: 4, lose: 'chance', pile: 'attacking', mods: { short: 1, full: -1 } };
+  const drive = { name: 'Drive', score: 3, win: 4, lose: 'chance', pile: 'attacking', mods: { full: 1, short: -1 } };
+  assert.equal(fourShots.contest({ delivery, shot: pull, options: game.options }).winner, 'batter');
+  assert.equal(fourShots.contest({ delivery, shot: drive, options: game.options }).winner, 'bowler');
+});
+
+test('four shots: dice scoring uses the rolls, not the card numbers', () => {
+  const game = new Game({ ruleset: fourShots, seed: 2, options: { scoring: 'dice' } });
+  const delivery = { name: 'Yorker', score: 5, result: 'W', length: 'good', line: 'middle' };
+  const shot = { name: 'Block', score: 1, win: 0, lose: 'dot', pile: 'defensive', mods: {} };
+  const c = fourShots.contest({ delivery, shot, options: game.options, dice: [2, 6] });
+  assert.equal(c.winner, 'batter');
+  assert.deepEqual([c.d, c.s], [2, 6]);
+});
+
+test('four shots: hand batting with one swap per ball', () => {
+  const game = new Game({ ruleset: fourShots, seed: 3, options: { battingStyle: 'hand', format: 'innings' } });
+  const inn = game.current;
+  const idx = inn.squad.findIndex((p) => p.kind === 'batter' && !p.strength.extra);
+  game.chooseBatter(idx);
+  while (game.pendingBatting) game.refillBatter(game.refillChoices()[0]);
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  assert.equal(game.canSwap(0), true);
+  const fresh = game.swapCard(0, 3);
+  assert.equal(fresh.pile, 'slog');
+  assert.ok(inn.batterHand.includes(fresh));
+  assert.equal(game.canSwap(0), false, 'once per ball');
+  game.bat(0);
+  if (game.pendingBatting) game.refillBatter(game.refillChoices()[0]);
+  if (game.phase === 'bowl') {
+    game.bowl(0);
+    assert.equal(game.canSwap(0), true, 'a new ball allows a new swap');
+  }
+});
+
+test('four shots: every batting form plays full games with smart players', async () => {
+  const { playGame, smartBatter, smartBowler } = await import('../tools/strategies.js');
+  for (const opts of [{ battingStyle: 'hand' }, { battingStyle: 'turnOver' }, { battingStyle: 'turnOver', scoring: 'dice' }]) {
+    for (let seed = 0; seed < 3; seed++) {
+      const game = playGame(new Game({ ruleset: fourShots, seed, options: opts }), { batter: smartBatter, bowler: smartBowler });
+      assert.equal(game.phase, 'gameOver', JSON.stringify(opts));
     }
   }
 });
