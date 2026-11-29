@@ -41,6 +41,50 @@ export function bowlerHands(options) {
   return BOWLERS.map((_, i) => parts[i] ?? 3);
 }
 
+/**
+ * Compares a delivery and a shot. dMod and sMod adjust the scores (Squads
+ * strengths and weaknesses). Returns { winner, result, d, s } where result is
+ * runs, 'dot', 'chance' or 'W'. Equal scores use the tieResult option
+ * (default: dot ball).
+ */
+export function contest({ delivery, shot, options, dMod = 0, sMod = 0 }) {
+  const d = delivery.score + dMod;
+  const s = shot.score + sMod;
+  if (d === s) {
+    const tie = options.tieResult || 'dot';
+    if (tie === 'bowler') return { winner: 'bowler', result: losingResult(delivery, shot, options.loseRule), d, s };
+    if (tie === 'batter') return { winner: 'batter', result: shot.win, d, s };
+    return { winner: null, result: 'dot', d, s };
+  }
+  const winner = d > s ? 'bowler' : 'batter';
+  const result = winner === 'batter' ? shot.win : losingResult(delivery, shot, options.loseRule);
+  return { winner, result, d, s };
+}
+
+/** Turns a contest into the ball's outcome, drawing a fielding card for a chance. */
+export function resolveContest(c, { delivery, shot, field, dNote = '', sNote = '' }) {
+  const score = (base, total, note) => (total === base ? `${base}` : `${base}${note} = ${total}`);
+  const vs = `${delivery.name} (${score(delivery.score, c.d, dNote)}) v ${shot.name} (${score(shot.score, c.s, sNote)})`;
+  if (!c.winner && c.result === 'dot') return { runs: 0, winner: null, text: `${vs}: level, dot ball.` };
+  const who = c.winner === 'batter' ? 'batter wins' : 'bowler wins';
+  if (c.result === 'chance') {
+    const f = field();
+    if (f.result === 'caught') {
+      return { wicket: true, winner: 'fielder', fielding: f, text: `${vs}: ${who}, a chance... ${f.name}! OUT!` };
+    }
+    const runs = f.runs || 0;
+    return {
+      runs,
+      winner: c.winner,
+      fielding: f,
+      text: `${vs}: ${who}, a chance... ${f.name}${runs ? `, ${runs} run${runs === 1 ? '' : 's'}` : ', dot ball'}.`,
+    };
+  }
+  if (c.result === 'W') return { wicket: true, winner: c.winner, text: `${vs}: ${who}, WICKET!` };
+  const runs = c.result === 'dot' ? 0 : Number(c.result);
+  return { runs, winner: c.winner, text: `${vs}: ${who}, ${runs === 0 ? 'dot ball' : `${runs} run${runs === 1 ? '' : 's'}`}.` };
+}
+
 const ROLES = [
   { role: 'Batter', from: 1, to: 5, option: 'battersHand', refill: 'samePile' },
   { role: 'All-rounder', from: 6, to: 8, option: 'allroundersHand', refill: 'choose' },
@@ -143,32 +187,13 @@ export default {
     }));
   },
 
+  /** Who wins and the result before any fielding card (shared with the simulator). */
+  contest({ delivery, shot, options }) {
+    return contest({ delivery, shot, options });
+  },
+
   resolve({ delivery, shot, options, field }) {
-    const vs = `${delivery.name} (${delivery.score}) v ${shot.name} (${shot.score})`;
-    // Bowling scores are even and batting scores odd, so there are no draws.
-    // If edited card data ever makes them equal, treat it as a dot ball.
-    if (delivery.score === shot.score) return { runs: 0, winner: null, text: `${vs}: level, dot ball.` };
-
-    const winner = delivery.score > shot.score ? 'bowler' : 'batter';
-    const result = winner === 'batter' ? shot.win : losingResult(delivery, shot, options.loseRule);
-    const who = winner === 'batter' ? 'batter wins' : 'bowler wins';
-
-    if (result === 'chance') {
-      const f = field();
-      if (f.result === 'caught') {
-        return { wicket: true, winner: 'fielder', fielding: f, text: `${vs}: ${who}, a chance... ${f.name}! OUT!` };
-      }
-      const runs = f.runs || 0;
-      return {
-        runs,
-        winner,
-        fielding: f,
-        text: `${vs}: ${who}, a chance... ${f.name}${runs ? `, ${runs} run${runs === 1 ? '' : 's'}` : ', dot ball'}.`,
-      };
-    }
-    if (result === 'W') return { wicket: true, winner, text: `${vs}: ${who}, WICKET!` };
-    const runs = result === 'dot' ? 0 : Number(result);
-    return { runs, winner, text: `${vs}: ${who}, ${runs === 0 ? 'dot ball' : `${runs} run${runs === 1 ? '' : 's'}`}.` };
+    return resolveContest(contest({ delivery, shot, options }), { delivery, shot, field });
   },
 
   rulesHtml(options) {

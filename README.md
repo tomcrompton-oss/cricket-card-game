@@ -28,6 +28,7 @@ bookmark or share a link to a particular rules variant.
 | Ruleset | Summary |
 | --- | --- |
 | **Basic game** (default) | The main design, described below. |
+| **Squads** | The Basic game played with a players deck (below). |
 | Matchup table | Quick example: 6 delivery types vs 6 shot types, with a fixed result table. |
 | High card | Quick example: numbered cards; beat the bowler's number to score. |
 
@@ -62,6 +63,29 @@ bookmark or share a link to a particular rules variant.
   ball, and throw cards away when a new batter holds fewer.
 - The winning card is laid in the over's row. Six cards make an over and read
   like a scorecard line. The scorecard panel keeps every over.
+
+### Squads (players deck)
+
+The Basic game, with teams of players:
+
+- Each side is dealt **6 batters, 2 all-rounders and 3 bowlers** at random from
+  the players deck.
+- The batting side **chooses who comes in**, at the start and after every wicket.
+  A player's batting score is how many cards they hold (1-3, or 4 with a "+1
+  card" strength, whose extra card must come from that pile). Batters with 3
+  hold one of each type; everyone else chooses the pile for each card. A new
+  batter's cards start face down.
+- The 3 bowlers and 2 all-rounders bowl. Their **bowling type** sets their
+  delivery pile (each bowler has their own) and their **bowling score** is their
+  hand size.
+- Every player has a **strength and a weakness** that add or take 1 from a
+  card's score: by delivery length (full / good / short, now shown on each
+  delivery), pace or spin, or (bowlers) the type of shot. Batters have batting
+  traits, bowlers bowling traits, and all-rounders one of each. Equal scores
+  are a dot ball (a setting).
+
+The players deck is placeholder data (made-up names) in
+[`src/rulesets/squads-cards.js`](src/rulesets/squads-cards.js).
 
 The card lists (deliveries, shots and the fielding pack) are placeholder data in
 [`src/rulesets/basic-cards.js`](src/rulesets/basic-cards.js). Edit names, scores

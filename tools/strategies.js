@@ -6,7 +6,6 @@
 //   { type: 'refill', pile } | { type: 'discard', index }   (choices owed after a ball)
 // It only gets to look at what that player could see at the table.
 
-import { losingResult } from '../src/rulesets/basic.js';
 import { createRng, shuffle } from '../src/rng.js';
 
 function pick(n, rng) {
@@ -27,6 +26,10 @@ export function randomBowler(game, { blindChance = 0.2 } = {}) {
 
 export function randomBatter(game, { blindChance = 0.2 } = {}) {
   if (game.pendingBatting) return randomSettle(game);
+  if (game.phase === 'chooseBatter') {
+    const ok = game.availableBatters();
+    return { type: 'chooseBatter', index: ok[pick(ok.length, game.rng)] };
+  }
   const inn = game.current;
   // Look at a face-down card first, if allowed.
   const peekable = inn.batterHand.map((_, i) => i).filter((i) => game.canPeek(i));
@@ -60,18 +63,22 @@ function resultValue(result, ctx) {
   return Number(result) || 0;
 }
 
-/** Expected value to the batter of `shot` against `delivery`. */
+/** Expected value to the batter of `shot` against `delivery` (bowled by ctx.bowler). */
 export function shotValue(shot, delivery, ctx) {
-  if (shot.score > delivery.score) return resultValue(shot.win, ctx);
-  return resultValue(losingResult(delivery, shot, ctx.loseRule), ctx);
+  const c = ctx.contest({ delivery, shot, options: ctx.options, batter: ctx.batter, bowler: ctx.bowler });
+  return resultValue(c.result, ctx);
 }
 
-/** Fielding odds the batter can work out from the fielding pack. */
-function context(game, wicketValue) {
+/** What a player can work out: fielding odds, who is batting and bowling, the rules. */
+function context(game, wicketValue, inn = game.current) {
   const cards = game.fieldingDeck ? [...game.fieldingDeck.drawPile, ...game.fieldingDeck.discardPile] : [];
   const safe = cards.filter((c) => c.result !== 'caught');
   return {
     wicketValue,
+    options: game.options,
+    contest: (args) => game.ruleset.contest(args),
+    batter: game.batterAt(inn).player || null,
+    bowler: inn.currentBowler != null ? inn.bowlers[inn.currentBowler] : null,
     loseRule: game.options.loseRule || 'worse',
     catchChance: cards.length ? (cards.length - safe.length) / cards.length : 0.5,
     safeRuns: safe.length ? safe.reduce((a, c) => a + (c.runs || 0), 0) / safe.length : 0,
@@ -104,6 +111,7 @@ function averageValue(shot, deliveries, ctx) {
  * the deliveries still to come, and throws away its weakest card.
  */
 export function smartBatter(game, { wicketValue = 6, blindChance = 0.2 } = {}) {
+  if (game.phase === 'chooseBatter') return smartChooseBatter(game);
   const ctx = context(game, wicketValue);
   if (game.pendingBatting) return smartSettle(game, ctx);
   const delivery = game.options.bowlerCardVisible ? game.pendingDelivery : null;
@@ -131,6 +139,14 @@ export function smartBatter(game, { wicketValue = 6, blindChance = 0.2 } = {}) {
     });
   }
   return best.action;
+}
+
+/** Sends in the player with the most batting cards (ties: the earlier-dealt player). */
+function smartChooseBatter(game) {
+  const inn = game.current;
+  const cards = (i) => game.ruleset.battingSlots(inn.squad[i], game.options).length;
+  const index = game.availableBatters().reduce((a, b) => (cards(b) > cards(a) ? b : a));
+  return { type: 'chooseBatter', index };
 }
 
 function smartSettle(game, ctx) {
@@ -172,7 +188,7 @@ function pileCards(inn, pileId) {
  * Monte Carlo over the unknown card faces; memoised.
  */
 function batterReply(game, inn, delivery, ctx, state) {
-  const key = [game.ruleset.id, delivery.score, delivery.result, state.up.join('+'), state.down.join('+'), ctx.loseRule, game.options.allowBlindDraw, ctx.wicketValue].join('|');
+  const key = [game.ruleset.id, ctx.batter?.id, ctx.bowler?.id, delivery.name, delivery.length, delivery.score, delivery.result, state.up.join('+'), state.down.join('+'), ctx.loseRule, game.options.allowBlindDraw, ctx.wicketValue].join('|');
   if (valueMemo.has(key)) return valueMemo.get(key);
   const piles = inn.battingPiles.map((p) => ({ id: p.id, cards: pileCards(inn, p.id) }));
   const avg = Object.fromEntries(piles.map((p) => [p.id, p.cards.reduce((a, c) => a + shotValue(c, delivery, ctx), 0) / p.cards.length]));
@@ -288,6 +304,8 @@ export function apply(game, action) {
       return game.batBlind(action.pile);
     case 'peek':
       return game.peek(action.index);
+    case 'chooseBatter':
+      return game.chooseBatter(action.index);
     case 'refill':
       return game.refillBatter(action.pile);
     case 'discard':
@@ -305,7 +323,7 @@ export function playGame(game, { bowler = randomBowler, batter = randomBatter, p
     if (game.pendingBatting) apply(game, batter(game, params));
     else if (game.phase === 'inningsOver') game.nextInnings();
     else if (game.phase === 'chooseBowler' || game.phase === 'bowl') apply(game, bowler(game, params));
-    else if (game.phase === 'bat') apply(game, batter(game, params));
+    else if (game.phase === 'bat' || game.phase === 'chooseBatter') apply(game, batter(game, params));
   }
   return game;
 }

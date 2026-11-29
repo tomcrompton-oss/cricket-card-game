@@ -4,6 +4,8 @@ import { Game, resolveOptions, COMMON_OPTIONS, canCompleteOvers } from '../src/e
 import basic from '../src/rulesets/basic.js';
 import { BOWLERS, BATTING_PILES, FIELDING } from '../src/rulesets/basic-cards.js';
 import { RULESETS } from '../src/rulesets/index.js';
+import squads, { battingMod, bowlingMod, playersDeck } from '../src/rulesets/squads.js';
+import { TRAITS } from '../src/rulesets/squads-cards.js';
 
 // A ruleset whose outcome is fully controlled by the test.
 function stubRuleset(outcomes) {
@@ -36,7 +38,10 @@ function playRandom(game, { until = ['gameOver'], blindChance = 0.2 } = {}) {
       else game.refillBatter(game.refillChoices()[pick(game.refillChoices().length)]);
       continue;
     }
-    if (game.phase === 'chooseBowler') {
+    if (game.phase === 'chooseBatter') {
+      const ok = game.availableBatters();
+      game.chooseBatter(ok[pick(ok.length)]);
+    } else if (game.phase === 'chooseBowler') {
       const ok = game.availableBowlers();
       const b = ok[pick(ok.length)];
       order.push(b);
@@ -402,6 +407,125 @@ test('basic: hands always match the batter at the crease, through whole games', 
       }
     }
     assert.equal(game.phase, 'gameOver');
+  }
+});
+
+// ----------------------------------------------------------- squads ----
+
+test('squads: players deck follows the rules', () => {
+  const deck = playersDeck();
+  const batting = (t) => !!(t.extra || t.vs);
+  for (const p of deck.batter) {
+    assert.ok(batting(p.strength) && batting(p.weakness), `${p.name}: batters have batting traits`);
+    assert.ok(!p.bowlType);
+  }
+  for (const p of deck.bowler) {
+    assert.ok(!batting(p.strength) && !batting(p.weakness), `${p.name}: bowlers have bowling traits`);
+    assert.ok(p.bowlType && p.bowl >= 1);
+  }
+  for (const p of deck.allrounder) {
+    assert.ok(batting(p.strength) !== batting(p.weakness), `${p.name}: one batting and one bowling trait`);
+    assert.ok(p.bowlType && p.bowl >= 1);
+  }
+  for (const p of [...deck.batter, ...deck.allrounder, ...deck.bowler]) {
+    assert.ok(p.bat >= 1 && p.bat <= 3, `${p.name}: batting score 1-3 (4 only with a +1 card strength)`);
+    assert.ok(TRAITS[p.strength.key] && TRAITS[p.weakness.key]);
+  }
+  assert.ok(deck.batter.length >= 12 && deck.allrounder.length >= 4 && deck.bowler.length >= 6, 'enough for two sides');
+});
+
+test('squads: each side is dealt 6 batters, 2 all-rounders and 3 bowlers, all different', () => {
+  for (let seed = 0; seed < 10; seed++) {
+    const game = new Game({ ruleset: squads, seed });
+    const ids = new Set();
+    for (const team of game.squads) {
+      const count = (k) => team.filter((p) => p.kind === k).length;
+      assert.deepEqual([count('batter'), count('allrounder'), count('bowler')], [6, 2, 3]);
+      for (const p of team) ids.add(p.id);
+    }
+    assert.equal(ids.size, 22);
+    // The fielding side's 5 bowlers each have their own 12-card pile and hand size.
+    const inn = game.innings[0];
+    assert.equal(inn.bowlers.length, 5);
+    for (const b of inn.bowlers) {
+      assert.equal(b.deck.size, 12);
+      assert.equal(b.handSize, b.player.bowl);
+      assert.ok(game.squads[1].includes(b.player));
+    }
+  }
+});
+
+test('squads: the batting side chooses each batter; hands come from batting slots', () => {
+  const game = new Game({ ruleset: squads, seed: 2, options: { format: 'innings' } });
+  const inn = game.current;
+  assert.equal(game.phase, 'chooseBatter');
+  assert.throws(() => game.chooseBowler(0));
+  const batterIdx = inn.squad.findIndex((p) => p.kind === 'batter' && p.bat === 3);
+  game.chooseBatter(batterIdx);
+  const p = inn.squad[batterIdx];
+  const expected = ['defensive', 'controlled', 'attacking', ...(p.strength.extra ? [p.strength.extra] : [])];
+  assert.deepEqual([...inn.batterHand.map((c) => c.pile)].sort(), expected.sort());
+  assert.equal(game.pendingBatting, null);
+  assert.equal(game.phase, 'chooseBowler');
+  assert.ok(inn.batterHand.every((c) => !game.isFaceUp(c)), 'new batter: face down');
+  assert.throws(() => game.chooseBatter(batterIdx), 'cannot bat twice');
+});
+
+test('squads: a lower-order batter chooses a pile for each card', () => {
+  const game = new Game({ ruleset: squads, seed: 3, options: { format: 'innings' } });
+  const inn = game.current;
+  const idx = inn.squad.findIndex((p) => p.kind === 'bowler');
+  game.chooseBatter(idx);
+  assert.equal(inn.batterHand.length, 0);
+  assert.deepEqual(game.pendingBatting.refill, inn.squad[idx].bat);
+  game.refillBatter(inn.battingPiles.findIndex((x) => x.id === 'attacking'));
+  assert.equal(game.pendingBatting, null);
+  assert.deepEqual(inn.batterHand.map((c) => c.pile), ['attacking']);
+});
+
+test('squads: after a wicket the next batter is chosen before the next ball', () => {
+  const game = new Game({ ruleset: squads, seed: 4, options: { format: 'innings' } });
+  const inn = game.current;
+  game.chooseBatter(0);
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 10, result: 'W', length: 'full', style: 'pace' };
+  game.batBlind(0);
+  assert.equal(inn.wickets, 1);
+  assert.equal(game.phase, 'chooseBatter');
+  assert.equal(inn.batter, null);
+  game.chooseBatter(1);
+  assert.equal(game.phase, 'bowl', 'same over carries on');
+  assert.equal(game.batterAt(inn).number, 2);
+});
+
+test('squads: strengths and weaknesses change scores; equal scores are a dot ball', () => {
+  const short = { name: 'Bouncer', score: 6, result: 'W', length: 'short', style: 'pace' };
+  const full = { name: 'Yorker', score: 6, result: 'W', length: 'full', style: 'pace' };
+  const weakShort = { strength: { ...TRAITS.driver }, weakness: { ...TRAITS.shortBall } };
+  assert.equal(battingMod(weakShort, short), -1);
+  assert.equal(battingMod(weakShort, full), 1);
+  const hostile = { strength: { ...TRAITS.hostile }, weakness: { ...TRAITS.expensive } };
+  assert.equal(bowlingMod(hostile, short, { pile: 'defensive' }), 1);
+  assert.equal(bowlingMod(hostile, full, { pile: 'attacking' }), -1);
+
+  const game = new Game({ ruleset: squads, seed: 5 });
+  const shot = { name: 'Hook', score: 7, win: 6, lose: 'chance', pile: 'attacking' };
+  // 6 v 7 - 1 = 6: level
+  const c = squads.contest({ delivery: short, shot, options: game.options, batter: weakShort, bowler: null });
+  assert.deepEqual([c.winner, c.result, c.d, c.s], [null, 'dot', 6, 6]);
+  const c2 = squads.contest({ delivery: short, shot, options: { ...game.options, tieResult: 'bowler' }, batter: weakShort });
+  assert.equal(c2.winner, 'bowler');
+});
+
+test('squads: full games finish with random and smart players', async () => {
+  const { playGame, smartBatter, smartBowler, randomBatter, randomBowler } = await import('../tools/strategies.js');
+  for (let seed = 0; seed < 10; seed++) {
+    const g1 = playGame(new Game({ ruleset: squads, seed }), { batter: randomBatter, bowler: randomBowler });
+    const g2 = playGame(new Game({ ruleset: squads, seed }), { batter: smartBatter, bowler: smartBowler });
+    assert.equal(g1.phase, 'gameOver');
+    assert.equal(g2.phase, 'gameOver');
+    for (const inn of g2.innings) assert.ok(inn.batted.length <= 11 && inn.batted.length === new Set(inn.batted).size);
   }
 });
 

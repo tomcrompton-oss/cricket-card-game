@@ -58,9 +58,26 @@ export default {
     return [{ number: 1, role: 'Batter', handSize: 3, refill: 'samePile' } /* ...11 entries */];
   },
 
+  // Optional: squads from a players deck. Then the batting side chooses each
+  // batter (phase 'chooseBatter'), buildBowlers gets { squad } (the fielding
+  // side) and each batter's hand comes from battingSlots(player): a list of
+  // pile ids, or null for a pile the player chooses.
+  buildSquads(options, rng) {
+    return [teamA, teamB]; // arrays of player objects
+  },
+  battingSlots(player, options) {
+    return ['defensive', 'controlled', 'attacking'];
+  },
+
+  // Optional: who wins and the result, without drawing fielding cards.
+  // The computer players (tools/strategies.js) use this to weigh options.
+  contest({ delivery, shot, options, batter, bowler }) {
+    return { winner: 'batter', result: 4 };
+  },
+
   // Decide what happens when a delivery meets a shot.
   // `bowler` is set when using buildBowlers. `rng()` gives a random number in [0, 1).
-  resolve({ delivery, shot, bowler, options, rng, innings, game, field }) {
+  resolve({ delivery, shot, bowler, batter, options, rng, innings, game, field }) {
     return {
       runs: 4,              // runs scored
       wicket: false,        // true if the batter is out

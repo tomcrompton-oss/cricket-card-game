@@ -106,7 +106,8 @@ function startGame({ ruleset, players, options }) {
   lastSetup = { ruleset, players, options: game.options };
   writeUrlSetup(lastSetup);
   rulesetLabel.textContent = `Ruleset: ${ruleset.name}`;
-  ui = { handoff: game.options.passScreens ? 'bowler' : null, showResult: false };
+  ui = { handoff: null, showResult: false };
+  if (game.options.passScreens) ui.handoff = actingRole();
   render();
 }
 
@@ -119,6 +120,7 @@ function render() {
     <section class="panel" id="play">${playArea()}</section>
     ${scorecardPanel()}
     ${bowlingFiguresPanel()}
+    ${teamsPanel()}
     <section class="panel">
       <details><summary>Rules</summary>${game.ruleset.rulesHtml ? game.ruleset.rulesHtml(game.options) : ''}</details>
     </section>
@@ -262,7 +264,10 @@ function scorecardPanel() {
 
 function card(c, { button = false, index = -1, attrs = '', extraClass = '' } = {}) {
   let kind = { delivery: 'Delivery', shot: 'Shot', fielding: 'Fielding' }[c.kind] || '';
-  if (c.kind === 'delivery' && c.bowler) kind = game.current.bowlers?.find((b) => b.id === c.bowler)?.name || kind;
+  if (c.kind === 'delivery' && c.bowler) {
+    const b = game.innings.flatMap((i) => i.bowlers || []).find((x) => x.id === c.bowler);
+    if (b) kind = b.typeName ? `${b.typeName} · ${b.name}` : b.name;
+  }
   if (c.kind === 'shot' && c.pile) kind = game.current.battingPiles?.find((p) => p.id === c.pile)?.name || kind;
   const style = c.color ? ` style="--card-color:${esc(c.color)}"` : '';
   const cls = `card ${c.kind} ${c.category || ''} ${c.color ? 'colored' : ''} ${extraClass}`;
@@ -361,14 +366,28 @@ function playArea() {
   }
 
   if (ui.handoff) {
-    const role = ui.handoff === 'bowler' ? 'to bowl' : 'to bat';
     const name = ui.handoff === 'bowler' ? game.bowlerName : game.batterName;
+    const role =
+      game.phase === 'chooseBatter' ? 'to send in a batter' : ui.handoff === 'bowler' ? 'to bowl' : game.pendingBatting ? 'to pick their cards' : 'to bat';
     return `
       <div class="handoff">
         <div class="muted">Pass the device to</div>
         <div class="who">${esc(name)} ${role}</div>
         <button data-action="reveal-hand">I'm ${esc(name)}, show my cards</button>
       </div>`;
+  }
+
+  // Cards owed to the batting side (a new lower-order batter choosing piles).
+  if (game.pendingBatting) return `<h2>${esc(game.batterName)}, pick your cards</h2>${battingChoice()}`;
+
+  if (game.phase === 'chooseBatter') {
+    const who = game.batterAt(inn);
+    return `
+      <h2>${esc(game.batterName)}, who comes in at No. ${who.number}?</h2>
+      <div class="hand">${game
+        .availableBatters()
+        .map((i) => playerCard(inn.squad[i], { attrs: `data-batter="${i}"` }))
+        .join('')}</div>`;
   }
 
   if (game.phase === 'chooseBowler') {
@@ -383,7 +402,7 @@ function playArea() {
           let why = `${left} over${left === 1 ? '' : 's'} left`;
           if (!ok) why = b.index === inn.lastOverBowler ? 'Bowled the last over' : left <= 0 ? 'Bowled out' : 'Needed later';
           return `<button class="card delivery colored" style="--card-color:${esc(b.color)}" data-bowler="${b.index}" ${ok ? '' : 'disabled'}>
-            <span class="kind">Bowler</span><span class="name">${esc(b.name)}</span>
+            <span class="kind">${esc(b.typeName || 'Bowler')}</span><span class="name">${esc(b.name)}</span>
             ${b.text ? `<span class="text">${esc(b.text)}</span>` : ''}<span class="text">${bowlerFigures(b)} · ${esc(why)}</span></button>`;
         })
         .join('')}</div>`;
@@ -456,18 +475,66 @@ function playArea() {
       const eye = game.options.eyeIn
         ? ` · eye in: ${inn.eyeIn} of ${who.handSize} face up${inn.eyeIn === 0 ? ' (new batter)' : ''}`
         : '';
-      return who.role ? `<p class="batter-tag">No. ${who.number} · ${esc(who.role)} · holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}${eye}</p>` : '';
+      const p = who.player;
+      const traits = p ? `<br><span class="traits">${esc(p.strength.name)}: ${esc(p.strength.text)} · ${esc(p.weakness.name)}: ${esc(p.weakness.text)}</span>` : '';
+      return who.role
+        ? `<p class="batter-tag">${p ? `${esc(p.name)} · ` : ''}No. ${who.number} · ${esc(who.role)} · holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}${eye}${traits}</p>`
+        : '';
     })()}
     <div class="reveal">${delivery}<span class="muted">${cb ? `${esc(cb.name)} is bowling. ` : ''}${
       !game.options.bowlerCardVisible
         ? 'The delivery is face down.'
         : game.pendingDelivery.score != null
-          ? `To win, your shot must score more than ${esc(game.pendingDelivery.score)}.`
+          ? `To win, your shot must score more than ${scoreToBeatText(inn)}.`
           : ''
     }</span></div>
     <p class="muted">${instructions}</p>
     <div class="hand">${inn.batterHand.map((c, i) => batterCard(c, i)).join('')}</div>
     ${pileButtons ? `<div class="hand piles">${pileButtons}</div>` : ''}`;
+}
+
+/** The score a shot must beat, by shot type when strengths or weaknesses make them differ. */
+function scoreToBeatText(inn) {
+  const d = game.pendingDelivery;
+  if (!game.ruleset.scoreToBeat || !inn.battingPiles) return esc(d.score);
+  const args = { delivery: d, batter: game.batterAt(inn).player, bowler: game.currentBowler };
+  const per = inn.battingPiles.map((p) => ({ name: p.name, n: game.ruleset.scoreToBeat({ ...args, pile: p.id }) }));
+  const note = per.some((x) => x.n !== d.score) ? ' (after strengths and weaknesses)' : '';
+  if (per.every((x) => x.n === per[0].n)) return `${per[0].n}${note}`;
+  return per.map((x) => `${x.n} (${esc(x.name)})`).join(', ') + note;
+}
+
+/** A player card from the players deck (squads). */
+function playerCard(p, { attrs = '' } = {}) {
+  const slots = game.ruleset.battingSlots(p, game.options);
+  const bowling = p.bowlType ? game.innings[0].bowlers?.find((b) => b.player === p) || game.innings[1]?.bowlers?.find((b) => b.player === p) : null;
+  return `<button class="card player-card ${p.kind}" ${attrs}>
+    <span class="card-top"><span class="kind">${esc(p.roleName)}</span><span class="corner runs" title="Cards held when batting">${slots.length}</span></span>
+    <span class="name">${esc(p.name)}</span>
+    ${bowling ? `<span class="text"><span class="swatch" style="background:${esc(bowling.color)}"></span>${esc(bowling.typeName)}, hand ${p.bowl}</span>` : ''}
+    <span class="text"><b>+</b> ${esc(p.strength.name)}: ${esc(p.strength.text)}</span>
+    <span class="text"><b>&minus;</b> ${esc(p.weakness.name)}: ${esc(p.weakness.text)}</span>
+  </button>`;
+}
+
+/** Team sheets: who has batted, who is in, and how each did (squads). */
+function teamsPanel() {
+  if (!game.squads) return '';
+  const sheet = (inn) => {
+    const rows = inn.squad
+      .map((p, i) => {
+        const order = inn.batted.indexOf(i);
+        const balls = inn.log.filter((b) => b.batterName === p.name);
+        const runs = balls.reduce((a, b) => a + b.outcome.runs, 0);
+        let status = 'Yet to bat';
+        if (order >= 0) status = inn.batter === p ? `${runs}* (${balls.length}) batting` : `${runs} (${balls.length}) out`;
+        return `<tr><th>${order >= 0 ? order + 1 : ''}</th><td>${esc(p.name)}</td><td>${esc(p.roleName)}</td><td>${status}</td></tr>`;
+      })
+      .join('');
+    return `<h3>${esc(game.players[inn.battingPlayer])}</h3>
+      <div class="table-scroll"><table class="rules-table"><tbody>${rows}</tbody></table></div>`;
+  };
+  return `<section class="panel"><details><summary>Teams</summary>${game.innings.map(sheet).join('')}</details></section>`;
 }
 
 /** A card in the batter's hand: face up (playable), looked at this ball, or face down. */
@@ -557,20 +624,38 @@ function afterBat() {
   ui.showResult = true;
 }
 
+/** Which side must act now ('bowler' or 'batter'), or null while a result is showing. */
+function actingRole() {
+  if (!game || ui.showResult || game.phase === 'gameOver' || game.phase === 'inningsOver') return null;
+  if (game.pendingBatting || game.phase === 'chooseBatter' || game.phase === 'bat') return 'batter';
+  return 'bowler';
+}
+
 app.addEventListener('click', (e) => {
   if (!game) return;
   const target = e.target.closest('button');
   if (!target || target.disabled) return;
-  const pass = game.options.passScreens;
   const d = target.dataset;
+  const before = actingRole();
+  const beforeName = before && (before === 'batter' ? game.batterName : game.bowlerName);
+  if (handle(target, d) === false) return;
+  // Hand the device over whenever a different player has to act next.
+  const after = actingRole();
+  const afterName = after && (after === 'batter' ? game.batterName : game.bowlerName);
+  if (game.options.passScreens && after && afterName !== beforeName) ui.handoff = after;
+  render();
+});
 
+/** Applies a click. Returns false if nothing should be re-rendered. */
+function handle(target, d) {
   if (d.bowler != null && game.phase === 'chooseBowler') {
     game.chooseBowler(Number(d.bowler));
+  } else if (d.batter != null && game.phase === 'chooseBatter') {
+    game.chooseBatter(Number(d.batter));
   } else if (d.card != null) {
     const index = Number(d.card);
     if (game.phase === 'bowl') {
       game.bowl(index);
-      ui.handoff = pass ? 'batter' : null;
     } else if (game.phase === 'bat') {
       game.bat(index);
       afterBat();
@@ -585,7 +670,6 @@ app.addEventListener('click', (e) => {
     switch (d.action) {
       case 'bowl-blind':
         game.bowlBlind();
-        ui.handoff = pass ? 'batter' : null;
         break;
       case 'bat-blind':
         game.batBlind(Number(d.pile));
@@ -596,15 +680,15 @@ app.addEventListener('click', (e) => {
         break;
       case 'continue':
         ui.showResult = false;
-        if (game.phase === 'bowl' || game.phase === 'chooseBowler') ui.handoff = pass ? 'bowler' : null;
+        if (game.options.passScreens && actingRole()) ui.handoff = actingRole();
         break;
       case 'next-innings':
         game.nextInnings();
-        ui.handoff = pass ? 'bowler' : null;
+        if (game.options.passScreens) ui.handoff = actingRole();
         break;
       case 'rematch':
         startGame(lastSetup);
-        return;
+        return false;
       case 'quit':
         // Two-step confirm in the page itself (browser confirm dialogs are blocked in some hosts).
         if (target.dataset.armed !== 'yes') {
@@ -616,18 +700,18 @@ app.addEventListener('click', (e) => {
               target.textContent = 'Abandon match';
             }
           }, 4000);
-          return;
+          return false;
         }
         renderSetup();
-        return;
+        return false;
       case 'setup':
         renderSetup();
-        return;
+        return false;
       default:
-        return;
+        return false;
     }
   }
-  render();
-});
+  return true;
+}
 
 renderSetup();

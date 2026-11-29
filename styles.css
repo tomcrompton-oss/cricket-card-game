@@ -328,3 +328,6 @@ button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; 
 .choice { border-top: 1px solid var(--rule); margin-top: 0.75rem; padding-top: 0.5rem; }
 .table-scroll { overflow-x: auto; }
 .card.peeked { box-shadow: 0 0 0 3px var(--highlight); }
+.player-card { min-height: 12rem; width: 11rem; }
+.player-card .text { font-size: 0.78rem; }
+.traits { font-weight: 400; font-size: 0.85rem; }

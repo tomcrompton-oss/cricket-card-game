@@ -3,10 +3,11 @@
 // The first one is the default.
 
 import basic from './basic.js';
+import squads from './squads.js';
 import matchup from './matchup.js';
 import highCard from './high-card.js';
 
-export const RULESETS = [basic, matchup, highCard];
+export const RULESETS = [basic, squads, matchup, highCard];
 
 export function getRuleset(id) {
   return RULESETS.find((r) => r.id === id) || null;

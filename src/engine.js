@@ -238,12 +238,14 @@ export class Game {
     this.fieldingDeck = ruleset.buildFieldingDeck
       ? new Deck(instantiate(ruleset.buildFieldingDeck(this.options, this.rng), { kind: 'fielding' }), this.rng)
       : null;
+    // Squads (rulesets with a players deck): one team of players per side.
+    this.squads = typeof ruleset.buildSquads === 'function' ? ruleset.buildSquads(this.options, this.rng) : null;
     this.currentIndex = 0;
     this.startInnings(0);
     if (this.alternate) {
       this.startInnings(1);
       this.currentIndex = 0;
-      this.phase = this.usesBowlers ? 'chooseBowler' : 'bowl';
+      this.phase = this.nextPhase();
     }
   }
 
@@ -282,12 +284,81 @@ export class Game {
     return this.players[this.current.battingPlayer];
   }
 
+  /** What happens next in the current innings: choose a batter, choose a bowler, or bowl. */
+  nextPhase() {
+    const inn = this.current;
+    if (this.squads && !inn.batter) return 'chooseBatter';
+    if (this.usesBowlers && inn.currentBowler == null) return 'chooseBowler';
+    return 'bowl';
+  }
+
+  // --------------------------------------------------------------- squads ----
+
+  /** (squads) Indexes into the batting side's squad of players yet to bat. */
+  availableBatters(inn = this.current) {
+    if (!inn.squad) return [];
+    return inn.squad.map((_, i) => i).filter((i) => !inn.batted.includes(i));
+  }
+
+  /**
+   * (squads) The batting player sends in the next batter. Any old hand is
+   * discarded; the new batter's cards are dealt from their batting slots
+   * (a slot is a pile id, or null for a pile the player chooses: see
+   * pendingBatting / refillBatter).
+   */
+  chooseBatter(index) {
+    if (this.phase !== 'chooseBatter') throw new Error(`Cannot choose a batter during phase "${this.phase}"`);
+    const inn = this.current;
+    if (!this.availableBatters().includes(index)) throw new Error(`Player ${index} cannot bat now`);
+    const player = inn.squad[index];
+    inn.batted.push(index);
+    inn.batter = player;
+    for (const c of inn.batterHand.splice(0)) inn.battingPiles.find((p) => p.id === c.pile).deck.discard(c);
+    inn.slots = this.ruleset.battingSlots(player, this.options);
+    const choose = [];
+    inn.slots.forEach((pileId, slot) => {
+      if (pileId) {
+        const card = inn.battingPiles.find((p) => p.id === pileId).deck.draw();
+        if (card) inn.batterHand.push({ ...card, slot });
+      } else {
+        choose.push(slot);
+      }
+    });
+    sortByPile(inn);
+    inn.eyeIn = 0;
+    inn.faceUp.clear();
+    inn.peeked = null;
+    this.pendingBatting = choose.length ? { innings: this.currentIndex, refill: choose.length, discard: 0, slots: choose } : null;
+    this.phase = this.nextPhase();
+  }
+
+  /** (squads) Refill after a ball: the played card's slot. */
+  settleSlots(inn, shot, shotBlind, refillPile) {
+    if (shotBlind || shot.slot == null) return;
+    const pileId = inn.slots[shot.slot];
+    let pile = pileId ? inn.battingPiles.find((p) => p.id === pileId) : refillPile != null ? inn.battingPiles[refillPile] : null;
+    if (!pile) {
+      this.pendingBatting = { innings: this.innings.indexOf(inn), refill: 1, discard: 0, slots: [shot.slot] };
+      return;
+    }
+    if (pile.deck.size === 0) {
+      const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+      pile = piles[Math.floor(this.rng() * piles.length)];
+    }
+    if (pile) inn.batterHand.push({ ...pile.deck.draw(), slot: shot.slot });
+    sortByPile(inn);
+  }
+
   /**
    * The batter at the crease for an innings: { number, role, handSize, refill }.
    * Without a batting order every batter uses the handSize and batterRefill options.
    */
   batterAt(inn = this.current) {
     const number = inn.wickets + 1;
+    if (this.squads) {
+      if (!inn.batter) return { number, role: null, handSize: 0, refill: 'choose', player: null };
+      return { number, role: inn.batter.roleName, handSize: inn.slots.length, refill: 'slots', player: inn.batter };
+    }
     if (!this.battingOrder) {
       return { number, role: null, handSize: this.options.handSize, refill: this.options.batterRefill || 'samePile' };
     }
@@ -321,6 +392,10 @@ export class Game {
       bowlers: null,
       currentBowler: null,
       lastOverBowler: null,
+      squad: this.squads ? this.squads[battingPlayer] : null, // (squads) batting side's players
+      batted: [], // (squads) indexes of players who have come in, in order
+      batter: null, // (squads) player at the crease
+      slots: null, // (squads) the batter's hand slots: pile id, or null to choose
       eyeIn: 0, // (eyeIn option) how many hand cards the batter may hold face up
       faceUp: new Set(), // uids of face-up hand cards
       peeked: null, // uid of the card looked at this ball
@@ -340,7 +415,8 @@ export class Game {
         deck: new Deck(instantiate(p.cards, { kind: 'shot', pile: p.id, color: p.color }), rng),
       }));
       // Deal round-robin across the piles so the opening hand is mixed.
-      const size = this.batterAt(inn).handSize;
+      // (With squads, each batter's hand is dealt when they come in.)
+      const size = this.squads ? 0 : this.batterAt(inn).handSize;
       for (let i = 0; inn.batterHand.length < size && i < size * 4; i++) {
         const c = inn.battingPiles[i % inn.battingPiles.length].deck.draw();
         if (c) inn.batterHand.push(c);
@@ -356,27 +432,30 @@ export class Game {
 
     // Bowling
     if (this.usesBowlers) {
-      inn.bowlers = ruleset.buildBowlers(options, rng).map((b, i) => ({
+      const fielding = this.squads ? this.squads[1 - battingPlayer] : null;
+      inn.bowlers = ruleset.buildBowlers(options, rng, { squad: fielding }).map((b, i) => ({
         index: i,
         id: b.id,
         name: b.name,
         color: b.color,
         text: b.text || '',
         handSize: b.handSize ?? null, // null: use the bowlerHandSize option
+        player: b.player || null, // (squads) the player bowling
+        typeName: b.typeName || null, // (squads) e.g. 'Pace'
         deck: new Deck(instantiate(b.cards, { kind: 'delivery', bowler: b.id, color: b.color }), rng),
         overs: 0, // completed overs
         balls: 0,
         runs: 0,
         wickets: 0,
       }));
-      this.phase = 'chooseBowler';
+      this.phase = this.nextPhase();
     } else {
       inn.bowlingDeck = new Deck(instantiate(ruleset.buildBowlingDeck(options, rng)), rng);
       for (let i = 0; i < options.handSize; i++) {
         const b = inn.bowlingDeck.draw();
         if (b) inn.bowlerHand.push(b);
       }
-      this.phase = 'bowl';
+      this.phase = this.nextPhase();
     }
   }
 
@@ -584,7 +663,8 @@ export class Game {
     const inn = this.innings[this.pendingBatting.innings];
     const pile = inn.battingPiles[pileIndex];
     if (!pile || pile.deck.size === 0) throw new Error(`Cannot draw from pile ${pileIndex}`);
-    inn.batterHand.push(pile.deck.draw());
+    const slot = this.pendingBatting.slots ? this.pendingBatting.slots.shift() : undefined;
+    inn.batterHand.push(slot != null ? { ...pile.deck.draw(), slot } : pile.deck.draw());
     sortByPile(inn);
     this.updateFaces(inn);
     this.pendingBatting.refill--;
@@ -638,6 +718,7 @@ export class Game {
       rng: this.rng,
       innings: inn,
       game: this,
+      batter: this.batterAt(inn).player || null,
       field: () => this.drawFielding(),
     });
     const outcome = {
@@ -667,7 +748,8 @@ export class Game {
       delivery,
       shot,
       fielding: raw.fielding || null,
-      batter: this.batterAt(inn).number - (outcome.wicket ? 1 : 0), // who faced the ball
+      batter: this.batterAt(inn).number, // who faced the ball (batting position)
+      batterName: inn.batter ? inn.batter.name : null,
       deliveryBlind: this.pendingDeliveryBlind,
       shotBlind,
       outcome,
@@ -683,7 +765,15 @@ export class Game {
     if (inn.battingPiles) {
       inn.battingPiles.find((p) => p.id === shot.pile).deck.discard(shot);
       // No hand to sort out once the side is all out.
-      if (inn.wickets < this.options.wickets) {
+      if (this.squads) {
+        if (outcome.wicket) {
+          inn.batter = null; // the next batter is chosen (and dealt a hand) before the next ball
+          inn.slots = null;
+        } else {
+          this.settleSlots(inn, shot, shotBlind, refillPile);
+          this.updateFaces(inn, { won: outcome.winner === 'batter' });
+        }
+      } else if (inn.wickets < this.options.wickets) {
         this.settleBatterHand(inn, shotBlind ? null : shot.pile, refillPile);
         this.updateFaces(inn, { won: outcome.winner === 'batter', newBatter: outcome.wicket });
       }
@@ -743,8 +833,7 @@ export class Game {
     }
 
     if (!this.alternate) {
-      if (inn.done) this.phase = 'inningsOver';
-      else this.phase = this.usesBowlers && overComplete ? 'chooseBowler' : 'bowl';
+      this.phase = inn.done ? 'inningsOver' : this.nextPhase();
       return;
     }
 
@@ -754,7 +843,7 @@ export class Game {
       this.currentIndex = this.innings.indexOf(other);
       this.lastBall.switched = true;
     }
-    this.phase = this.usesBowlers && (swap || overComplete) ? 'chooseBowler' : 'bowl';
+    this.phase = this.nextPhase();
   }
 
   nextInnings() {

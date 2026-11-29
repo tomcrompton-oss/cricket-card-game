@@ -66,6 +66,12 @@ Either side:
   *(Partly built: batters 1-5, all-rounders 6-8, bowlers 9-11 with different
   hand sizes.)*
 
+## Squads
+
+- **Team selection options:** a draft (players take turns picking from a
+  face-up pool) or pre-built balanced XIs, alongside the random deal.
+- Bowlers see the batter's face-up cards?
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.
