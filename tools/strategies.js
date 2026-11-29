@@ -31,6 +31,11 @@ export function randomBatter(game, { blindChance = 0.2 } = {}) {
     return { type: 'chooseBatter', index: ok[pick(ok.length, game.rng)] };
   }
   const inn = game.current;
+  if (game.turnOver) {
+    const piles = inn.battingPiles.map((_, i) => i).filter((i) => game.canReveal(i));
+    if (piles.length && !game.canPlayRevealed()) return { type: 'reveal', pile: piles[pick(piles.length, game.rng)] };
+    return { type: 'playRevealed', index: pick(inn.revealed.length, game.rng) };
+  }
   // Look at a face-down card first, if allowed.
   const peekable = inn.batterHand.map((_, i) => i).filter((i) => game.canPeek(i));
   if (peekable.length) return { type: 'peek', index: peekable[pick(peekable.length, game.rng)] };
@@ -124,6 +129,19 @@ export function smartBatter(game, { wicketValue = 6, blindChance = 0.2 } = {}) {
   const delivery = game.options.bowlerCardVisible ? game.pendingDelivery : null;
   if (!delivery || delivery.score == null) return randomBatter(game, { blindChance });
   const inn = game.current;
+  if (game.turnOver) {
+    // Turn over the pile that does best against this delivery, then play the best card showing.
+    const piles = inn.battingPiles.map((_, i) => i).filter((i) => game.canReveal(i));
+    if (piles.length && !game.canPlayRevealed()) {
+      const pile = piles.reduce((a, b) => (pileAverage(inn.battingPiles[b], delivery, ctx) > pileAverage(inn.battingPiles[a], delivery, ctx) ? b : a));
+      return { type: 'reveal', pile };
+    }
+    let best = 0;
+    inn.revealed.forEach((c, i) => {
+      if (shotValue(c, delivery, ctx) > shotValue(inn.revealed[best], delivery, ctx)) best = i;
+    });
+    return { type: 'playRevealed', index: best };
+  }
 
   let best = null;
   const consider = (value, action) => {
@@ -200,17 +218,27 @@ function pileCards(inn, pileId) {
  */
 function batterReply(game, inn, delivery, ctx, state) {
   const three = !!game.options.threeChoices;
-  const key = [game.ruleset.id, ctx.batter?.id, ctx.bowler?.id, delivery.name, delivery.length, delivery.score, delivery.result, state.up.join('+'), state.down.join('+'), ctx.loseRule, game.options.allowBlindDraw, three, ctx.wicketValue].join('|');
+  const turnOver = game.options.battingStyle === 'turnOver';
+  const slots = turnOver ? game.revealSlots(inn) : null;
+  const key = [game.ruleset.id, turnOver ? `t:${slots.map((x) => x || '_').join(',')}` : '', ctx.batter?.id, ctx.bowler?.id, delivery.name, delivery.length, delivery.score, delivery.result, state.up.join('+'), state.down.join('+'), ctx.loseRule, game.options.allowBlindDraw, three, ctx.wicketValue].join('|');
   if (valueMemo.has(key)) return valueMemo.get(key);
   const piles = inn.battingPiles.map((p) => ({ id: p.id, cards: pileCards(inn, p.id) }));
   const avg = Object.fromEntries(piles.map((p) => [p.id, p.cards.reduce((a, c) => a + shotValue(c, delivery, ctx), 0) / p.cards.length]));
   // The batter looks at the face-down card whose type is best against this delivery.
-  const peekType = state.down.length ? state.down.reduce((a, b) => (avg[b] > avg[a] ? b : a)) : null;
-  const known = peekType ? [...state.up, peekType] : state.up;
+  const peekType = !turnOver && state.down.length ? state.down.reduce((a, b) => (avg[b] > avg[a] ? b : a)) : null;
+  let known = peekType ? [...state.up, peekType] : state.up;
+  if (turnOver) {
+    // No hand: the batter's fixed slots, plus the best piles they pick for the free ones.
+    const fixed = slots.filter(Boolean);
+    const picks = piles.map((p) => p.id).sort((a, b) => avg[b] - avg[a]).slice(0, slots.length - fixed.length);
+    known = [...fixed, ...picks];
+  }
   // Unseen options: with three choices, one per shot type whose card isn't known
   // (face down, or not held); otherwise any pile when unseen draws are allowed.
   let blindBest = -Infinity;
-  if (three) {
+  if (turnOver) {
+    // every option is a card turned over: nothing unseen
+  } else if (three) {
     for (const p of piles) if (!known.includes(p.id)) blindBest = Math.max(blindBest, avg[p.id]);
   } else if (game.options.allowBlindDraw) {
     blindBest = Math.max(...Object.values(avg));
@@ -325,6 +353,10 @@ export function apply(game, action) {
       return game.peek(action.index);
     case 'chooseBatter':
       return game.chooseBatter(action.index);
+    case 'reveal':
+      return game.reveal(action.pile);
+    case 'playRevealed':
+      return game.playRevealed(action.index);
     case 'refill':
       return game.refillBatter(action.pile);
     case 'discard':

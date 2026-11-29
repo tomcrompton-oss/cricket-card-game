@@ -57,8 +57,12 @@ bookmark or share a link to a particular rules variant.
   Spinner 2, Leg Spinner 1 (a setting). Played cards are **not replaced during
   the over**: once the hand is empty, deliveries come from the top of the
   bowler's pile, unseen.
-- The batter **sees the delivery**, then has exactly **three choices, one per shot
-  type** (Defensive, Controlled, Attacking): their card of that type, or, if
+- **Batting style (default: turn over).** There is no batting hand: after the
+  delivery, batters (No. 1-5) turn over the top card of each pile, all-rounders
+  pick any two piles and turn those over, and bowlers pick one pile and must play
+  that card. The batter plays one turned-over card; the rest are discarded.
+- With the "hand" batting style instead, the batter **sees the delivery**, then
+  has exactly **three choices, one per shot type** (Defensive, Controlled, Attacking): their card of that type, or, if
   they don't hold one, the top card of that pile unseen. A batter holding all
   three types never plays blind; a 1-card tail-ender sees one choice and has two
   unseen. (Player special rules, like a "+1 Defensive card", are the only

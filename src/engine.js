@@ -81,6 +81,19 @@ export const BOWLER_OPTIONS = [
 /** Extra options used when a ruleset has separate batting piles. */
 export const EYE_OPTIONS = [
   {
+    key: 'battingStyle',
+    label: 'How the batter gets their shot cards',
+    type: 'select',
+    default: 'hand',
+    choices: [
+      { value: 'hand', label: 'A hand of cards (batting score = cards held)' },
+      {
+        value: 'turnOver',
+        label: 'No hand: batters turn over the top card of each pile, all-rounders of any two, bowlers of one, then play one',
+      },
+    ],
+  },
+  {
     key: 'threeChoices',
     label:
       'Batters always have exactly 3 choices, one per shot type: their card of that type, or the top card of that pile unseen',
@@ -322,6 +335,12 @@ export class Game {
     inn.batter = player;
     for (const c of inn.batterHand.splice(0)) inn.battingPiles.find((p) => p.id === c.pile).deck.discard(c);
     inn.slots = this.ruleset.battingSlots(player, this.options);
+    if (this.options.battingStyle === 'turnOver') {
+      // No hand: the batter turns over cards each ball instead.
+      this.pendingBatting = null;
+      this.phase = this.nextPhase();
+      return;
+    }
     const choose = [];
     inn.slots.forEach((pileId, slot) => {
       if (pileId) {
@@ -411,6 +430,7 @@ export class Game {
       eyeIn: 0, // (eyeIn option) how many hand cards the batter may hold face up
       faceUp: new Set(), // uids of face-up hand cards
       peeked: null, // uid of the card looked at this ball
+      revealed: [], // (turnOver) shot cards turned over this ball
     };
     this.innings.push(inn);
     this.currentIndex = this.innings.length - 1;
@@ -428,7 +448,7 @@ export class Game {
       }));
       // Deal round-robin across the piles so the opening hand is mixed.
       // (With squads, each batter's hand is dealt when they come in.)
-      const size = this.squads ? 0 : this.batterAt(inn).handSize;
+      const size = this.squads || options.battingStyle === 'turnOver' ? 0 : this.batterAt(inn).handSize;
       for (let i = 0; inn.batterHand.length < size && i < size * 4; i++) {
         const c = inn.battingPiles[i % inn.battingPiles.length].deck.draw();
         if (c) inn.batterHand.push(c);
@@ -547,6 +567,7 @@ export class Game {
     this.pendingDelivery = card;
     this.pendingDeliveryBlind = false;
     this.phase = 'bat';
+    this.beginShot();
   }
 
   /** Bowler plays the top card of the pile without seeing it first. */
@@ -556,11 +577,94 @@ export class Game {
     this.pendingDelivery = bowler ? bowler.deck.draw() : this.current.bowlingDeck.draw();
     this.pendingDeliveryBlind = true;
     this.phase = 'bat';
+    this.beginShot();
+  }
+
+  // ------------------------------------------------ turn over (no batting hand) ----
+  // With battingStyle 'turnOver' the batter holds no cards. Each ball their
+  // slots are turned over: a slot with a pile id turns over that pile's top
+  // card automatically; a null slot lets the batter pick a pile (different
+  // piles). Then they play one of the turned-over cards; the rest are discarded.
+
+  get turnOver() {
+    return this.options.battingStyle === 'turnOver' && !!this.current.battingPiles;
+  }
+
+  /** The batter's slots: a pile id (turned over automatically) or null (the batter picks a pile). */
+  revealSlots(inn = this.current) {
+    if (this.squads) return inn.batter ? this.ruleset.battingSlots(inn.batter, this.options) : [];
+    const who = this.batterAt(inn);
+    if (who.refill === 'samePile') {
+      const ids = inn.battingPiles.map((p) => p.id);
+      return Array.from({ length: who.handSize }, (_, i) => ids[i % ids.length]);
+    }
+    return Array(who.handSize).fill(null);
+  }
+
+  beginShot() {
+    const inn = this.current;
+    inn.revealed = [];
+    if (!this.turnOver) return;
+    this.revealSlots(inn).forEach((pileId, slot) => {
+      if (pileId) this.revealFrom(inn, inn.battingPiles.find((p) => p.id === pileId), slot);
+    });
+  }
+
+  revealFrom(inn, pile, slot) {
+    const card = pile.deck.draw();
+    if (card) {
+      card.slot = slot;
+      inn.revealed.push(card);
+    }
+  }
+
+  /** How many piles the batter still gets to pick and turn over this ball. */
+  picksLeft(inn = this.current) {
+    const slots = this.revealSlots(inn);
+    const free = slots.filter((x) => x === null).length;
+    const used = inn.revealed.filter((c) => slots[c.slot] === null).length;
+    return free - used;
+  }
+
+  canReveal(pileIndex) {
+    if (this.phase !== 'bat' || !this.turnOver || this.picksLeft() <= 0) return false;
+    const inn = this.current;
+    const pile = inn.battingPiles[pileIndex];
+    const slots = this.revealSlots(inn);
+    if (!pile || pile.deck.size === 0) return false;
+    return !inn.revealed.some((c) => c.pile === pile.id && slots[c.slot] === null);
+  }
+
+  /** The batter turns over the top card of a pile they picked. */
+  reveal(pileIndex) {
+    if (!this.canReveal(pileIndex)) throw new Error('Cannot turn over that pile now');
+    const inn = this.current;
+    const slots = this.revealSlots(inn);
+    const used = new Set(inn.revealed.map((c) => c.slot));
+    const slot = slots.findIndex((x, i) => x === null && !used.has(i));
+    this.revealFrom(inn, inn.battingPiles[pileIndex], slot);
+  }
+
+  /** Can the batter play a turned-over card yet (all their picks made)? */
+  canPlayRevealed() {
+    if (this.phase !== 'bat' || !this.turnOver || !this.current.revealed.length) return false;
+    return this.picksLeft() <= 0 || !this.current.battingPiles.some((_, i) => this.canReveal(i));
+  }
+
+  /** The batter plays one of the turned-over cards; the others are discarded. */
+  playRevealed(index) {
+    if (!this.canPlayRevealed()) throw new Error('Turn over your cards first');
+    const inn = this.current;
+    const shot = inn.revealed[index];
+    if (!shot) throw new Error(`No turned-over card at index ${index}`);
+    for (const c of inn.revealed) if (c !== shot) inn.battingPiles.find((p) => p.id === c.pile).deck.discard(c);
+    inn.revealed = [];
+    return this.resolveBall(shot, false, null);
   }
 
   /** Can the batter play the top card of a pile (or the deck) unseen? */
   canBatBlind(pileIndex = 0) {
-    if (this.phase !== 'bat') return false;
+    if (this.phase !== 'bat' || this.turnOver) return false;
     if (!this.options.allowBlindDraw && !(this.options.threeChoices && this.current.battingPiles)) return false;
     const inn = this.current;
     if (inn.battingPiles) {
@@ -635,6 +739,7 @@ export class Game {
    */
   bat(index, { refillPile } = {}) {
     if (this.phase !== 'bat') throw new Error(`Cannot bat during phase "${this.phase}"`);
+    if (this.turnOver) throw new Error('No batting hand: turn over cards and play one (playRevealed)');
     if (this.pendingBatting) throw new Error('The batting player must finish choosing their cards first');
     const inn = this.current;
     const unseen = inn.batterHand[index] && !this.isFaceUp(inn.batterHand[index]);
@@ -800,7 +905,12 @@ export class Game {
     if (inn.battingPiles) {
       inn.battingPiles.find((p) => p.id === shot.pile).deck.discard(shot);
       // No hand to sort out once the side is all out.
-      if (this.squads) {
+      if (this.options.battingStyle === 'turnOver') {
+        if (this.squads && outcome.wicket) {
+          inn.batter = null;
+          inn.slots = null;
+        }
+      } else if (this.squads) {
         if (outcome.wicket) {
           inn.batter = null; // the next batter is chosen (and dealt a hand) before the next ball
           inn.slots = null;

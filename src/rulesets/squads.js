@@ -171,7 +171,7 @@ export default {
       <ol>
         <li><b>Teams:</b> each side is dealt 6 batters, 2 all-rounders and 3 bowlers at random from the players deck.</li>
         <li><b>Batting order:</b> the batting side chooses who comes in at the start and after every wicket.
-          A player's batting score is how many cards they hold. Batters hold one of each type; all-rounders and bowlers
+          A player's batting score is how many cards they ${options.battingStyle === 'turnOver' ? 'turn over each ball (no hand: batters with 3 turn over one of each pile; others pick the piles)' : 'hold'}. Batters hold one of each type; all-rounders and bowlers
           choose the pile for each card. "+1 card" strengths add a card that must come from that pile.</li>
         <li><b>Bowling:</b> the 3 bowlers and 2 all-rounders bowl, ${options.maxOversPerBowler} overs each. Bowling type sets the
           delivery pile (every bowler has their own); bowling score is their hand size. Deliveries show their length.</li>

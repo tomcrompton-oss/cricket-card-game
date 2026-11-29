@@ -303,7 +303,10 @@ function bowlingZone(inn) {
 function battingZone(inn) {
   const who = game.batterAt(inn);
   const mine = showsOwn('batter') && game.phase === 'bat';
-  const hand = inn.batterHand
+  const turnOver = game.options.battingStyle === 'turnOver' && inn.battingPiles;
+  const hand = turnOver
+    ? turnedOver(inn, mine)
+    : inn.batterHand
     .map((c, i) => {
       if (mine) return batterCard(c, i);
       const pile = inn.battingPiles?.find((p) => p.id === c.pile);
@@ -312,14 +315,15 @@ function battingZone(inn) {
     .join('');
   const piles = (inn.battingPiles || [])
     .map((p, i) => {
-      const can = mine && game.canBatBlind(i);
+      const reveal = mine && turnOver && game.canReveal(i);
+      const can = mine && !turnOver && game.canBatBlind(i);
       return pileCard({
         origin: `bat-pile-${p.id}`,
         color: p.color,
         label: p.name,
         count: p.deck.size,
-        hint: can ? 'Play the top card unseen' : '',
-        attrs: can ? `data-action="bat-blind" data-pile="${i}"` : '',
+        hint: reveal ? 'Turn over the top card' : can ? 'Play the top card unseen' : '',
+        attrs: reveal ? `data-reveal="${i}"` : can ? `data-action="bat-blind" data-pile="${i}"` : '',
       });
     })
     .join('');
@@ -331,10 +335,10 @@ function battingZone(inn) {
       role: 'batter',
       title: `No. ${who.number}`,
       sub: who.role,
-      lines: [`Holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}`],
+      lines: [turnOver ? `Turns over ${who.handSize} card${who.handSize === 1 ? '' : 's'}` : `Holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}`],
     });
   }
-  const eye = game.options.eyeIn && (inn.batter || !game.squads) ? ` · eye in: ${inn.eyeIn} of ${who.handSize} face up` : '';
+  const eye = !turnOver && game.options.eyeIn && (inn.batter || !game.squads) ? ` · eye in: ${inn.eyeIn} of ${who.handSize} face up` : '';
   return `<div class="zone-head"><span class="zone-title">${esc(game.players[inn.battingPlayer])} batting</span>
       <span class="muted">${inn.batter ? `${esc(inn.batter.name)} · ` : ''}${who.role ? `No. ${who.number}` : ''}${eye}</span></div>
     <div class="zone-row">
@@ -342,6 +346,19 @@ function battingZone(inn) {
       <div class="hand-row${mine ? ' own' : ''}">${hand}</div>
       <div class="pile-row">${piles}</div>
     </div>`;
+}
+
+/** (turnOver) The batter's cards turned over this ball: on the table for both players to see. */
+function turnedOver(inn, mine) {
+  if (game.phase !== 'bat' || inn !== game.current) return '';
+  const slots = game.revealSlots(inn);
+  const play = mine && game.canPlayRevealed();
+  const cards = inn.revealed.map((c, i) =>
+    card(c, { button: play, attrs: play ? `data-revealed="${i}"` : '', extraClass: 'turned', from: `bat-pile-${c.pile}` }),
+  );
+  const left = slots.length - inn.revealed.length;
+  for (let i = 0; i < left; i++) cards.push('<div class="card slot-card"><span class="slot-label">Pick a pile</span></div>');
+  return cards.join('');
 }
 
 /** The middle of the table: what is being played now, choices and results. */
@@ -386,6 +403,17 @@ function centreView(inn) {
   const del = game.options.bowlerCardVisible
     ? card(d, { extraClass: 'on-pitch', from: game.pendingDeliveryBlind ? 'bowl-pile' : '' })
     : back({ uid: d.uid, color: cb?.color, label: cb?.typeName || 'Delivery' });
+  if (game.turnOver) {
+    const left = game.picksLeft();
+    const msg = left > 0
+      ? `Pick ${left === 1 ? 'a pile' : `${left} piles`} to turn over${game.revealSlots(inn).filter(Boolean).length ? ' (your other cards are already turned over)' : ''}, then play one of the cards.`
+      : game.revealSlots(inn).length === 1
+        ? 'Play the card you turned over.'
+        : 'Play one of the cards you turned over; the others are discarded.';
+    const tgt = d.score != null ? `To win, your shot must score more than ${scoreToBeatText(inn)}. ` : '';
+    return `<div class="centre-prompt"><h2>${esc(game.batterName)}, play a shot</h2>
+      <p class="muted">${cb ? `${esc(cb.name)} bowls. ` : ''}${tgt}${msg}</p></div>${slots(del)}`;
+  }
   const anyDown = game.options.eyeIn && inn.batterHand.some((c) => !game.isFaceUp(c));
   const choices = game.options.threeChoices
     ? 'You have three choices, one per shot type: the card you hold of that type (a face-down card is played unseen), or the top card of that pile.'
@@ -767,6 +795,11 @@ function handle(target, d) {
     }
   } else if (d.refill != null && game.pendingBatting) {
     game.refillBatter(Number(d.refill));
+  } else if (d.reveal != null && game.phase === 'bat') {
+    game.reveal(Number(d.reveal));
+  } else if (d.revealed != null && game.phase === 'bat') {
+    game.playRevealed(Number(d.revealed));
+    afterBat();
   } else if (d.peek != null && game.phase === 'bat') {
     game.peek(Number(d.peek));
   } else if (d.discard != null && game.pendingBatting) {

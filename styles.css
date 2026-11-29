@@ -506,3 +506,6 @@ button.card.in-hand:hover, button.card.can-play:hover { transform: translateY(-1
   button.card.in-hand:hover, button.card.can-play:hover { transform: none; }
 }
 .hand-row.own > * + * { margin-left: 0.55rem; }
+.slot-card { display: flex; align-items: center; justify-content: center; border: 2px dashed rgba(255, 255, 255, 0.4); background: transparent; box-shadow: none; }
+.hand-row .card.turned + .card, .hand-row .card.turned + .slot-card { margin-left: 0.55rem; }
+.hand-row .slot-card + .slot-card { margin-left: 0.55rem; }

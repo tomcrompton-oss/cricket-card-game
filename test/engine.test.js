@@ -7,6 +7,11 @@ import { RULESETS } from '../src/rulesets/index.js';
 import squads, { battingMod, bowlingMod, playersDeck } from '../src/rulesets/squads.js';
 import { TRAITS } from '../src/rulesets/squads-cards.js';
 
+// Most Basic-game and Squads tests below cover batting hands; the turn-over
+// batting style (the current default) has its own tests further down.
+basic.defaults.battingStyle = 'hand';
+squads.defaults.battingStyle = 'hand';
+
 // A ruleset whose outcome is fully controlled by the test.
 function stubRuleset(outcomes) {
   let i = 0;
@@ -49,6 +54,10 @@ function playRandom(game, { until = ['gameOver'], blindChance = 0.2 } = {}) {
     } else if (game.phase === 'bowl') {
       if (game.canBowlBlind() && (game.rng() < blindChance || !inn.bowlerHand.length)) game.bowlBlind();
       else game.bowl(pick(inn.bowlerHand.length));
+    } else if (game.phase === 'bat' && game.turnOver) {
+      const can = inn.battingPiles.map((_, i) => i).filter((i) => game.canReveal(i));
+      if (can.length && !game.canPlayRevealed()) game.reveal(can[pick(can.length)]);
+      else game.playRevealed(pick(inn.revealed.length));
     } else if (game.phase === 'bat') {
       const piles = inn.battingPiles ? inn.battingPiles.length : 1;
       const p = pick(piles);
@@ -593,6 +602,80 @@ test('squads: full games finish with random and smart players', async () => {
     assert.equal(g1.phase, 'gameOver');
     assert.equal(g2.phase, 'gameOver');
     for (const inn of g2.innings) assert.ok(inn.batted.length <= 11 && inn.batted.length === new Set(inn.batted).size);
+  }
+});
+
+// -------------------------------------------------------- turn over ----
+
+test('turn over: batters turn over all three piles; no hand', () => {
+  const game = new Game({ ruleset: basic, seed: 21, options: { battingStyle: 'turnOver', format: 'innings' } });
+  const inn = game.current;
+  assert.equal(inn.batterHand.length, 0);
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  assert.deepEqual(inn.revealed.map((c) => c.pile), ['defensive', 'controlled', 'attacking']);
+  assert.equal(game.canPlayRevealed(), true);
+  assert.throws(() => game.bat(0));
+  assert.equal(game.canBatBlind(0), false);
+  const before = inn.battingPiles.map((p) => p.deck.discardPile.length);
+  game.playRevealed(1);
+  assert.equal(inn.revealed.length, 0);
+  assert.deepEqual(inn.battingPiles.map((p) => p.deck.discardPile.length), before.map((n) => n + 1), 'all three cards end up discarded');
+  assert.equal(inn.batterHand.length, 0);
+});
+
+test('turn over: all-rounders pick two piles, bowlers pick one and must play it', () => {
+  const game = new Game({ ruleset: squads, seed: 22, options: { battingStyle: 'turnOver', format: 'innings' } });
+  const inn = game.current;
+  const ar = inn.squad.findIndex((p) => p.kind === 'allrounder' && !p.strength.extra && p.bat === 2);
+  if (ar >= 0) {
+    game.chooseBatter(ar);
+    game.chooseBowler(game.availableBowlers()[0]);
+    game.bowl(0);
+    assert.equal(inn.revealed.length, 0);
+    assert.equal(game.canPlayRevealed(), false);
+    game.reveal(0);
+    assert.equal(game.canReveal(0), false, 'each pile once');
+    assert.equal(game.canPlayRevealed(), false, 'two picks before playing');
+    game.reveal(2);
+    assert.equal(game.canReveal(1), false, 'no third pick');
+    assert.equal(game.canPlayRevealed(), true);
+    game.playRevealed(0);
+  }
+  const g2 = new Game({ ruleset: squads, seed: 23, options: { battingStyle: 'turnOver', format: 'innings' } });
+  const i2 = g2.current;
+  const tail = i2.squad.findIndex((p) => p.kind === 'bowler' && !p.strength.extra);
+  g2.chooseBatter(tail);
+  g2.chooseBowler(g2.availableBowlers()[0]);
+  g2.bowl(0);
+  g2.reveal(1);
+  assert.equal(g2.canReveal(0), false);
+  assert.equal(i2.revealed.length, 1);
+  g2.playRevealed(0);
+});
+
+test('turn over: a +1 card strength turns over an extra card of that type', () => {
+  const game = new Game({ ruleset: squads, seed: 24, options: { battingStyle: 'turnOver', format: 'innings' } });
+  const inn = game.current;
+  const idx = inn.squad.findIndex((p) => p.kind === 'batter' && p.bat === 3 && p.strength.extra);
+  if (idx < 0) return;
+  game.chooseBatter(idx);
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  assert.equal(inn.revealed.length, 4);
+  assert.equal(inn.revealed.filter((c) => c.pile === inn.squad[idx].strength.extra).length, 2);
+});
+
+test('turn over: full games finish with every strategy, in both rulesets', async () => {
+  const { playGame, smartBatter, smartBowler, randomBatter, randomBowler } = await import('../tools/strategies.js');
+  for (const ruleset of [basic, squads]) {
+    for (const [batter, bowler] of [[smartBatter, smartBowler], [randomBatter, randomBowler]]) {
+      for (let seed = 0; seed < 6; seed++) {
+        const game = playGame(new Game({ ruleset, seed, options: { battingStyle: 'turnOver' } }), { batter, bowler });
+        assert.equal(game.phase, 'gameOver');
+        for (const inn of game.innings) assert.equal(inn.batterHand.length, 0);
+      }
+    }
   }
 });
 

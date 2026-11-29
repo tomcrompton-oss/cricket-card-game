@@ -125,6 +125,7 @@ export default {
     bowlerCardVisible: true,
     eyeIn: true,
     threeChoices: true,
+    battingStyle: 'turnOver',
   },
 
   // Each bowler has their own hand size (bowlerHands below).
@@ -239,9 +240,15 @@ export default {
           and draws that bowler's hand: ${BOWLERS.map((b, i) => `${b.name} ${bowlerHands(options)[i]}`).join(', ')} cards.
           ${options.bowlerRefill ? 'Played cards are replaced from the pile.' : 'Played cards are not replaced during the over: once the hand is empty, deliveries come from the top of the pile, unseen.'}</li>
         <li>The bowler plays a card${options.bowlerCardVisible ? ', face up' : ' face down'}: one from hand${options.allowBlindDraw ? ", or the top card of the bowler's pile unseen" : ''}.</li>
-        <li>The batter${options.bowlerCardVisible ? ' sees the delivery, then' : ''} plays a shot: one from hand${options.allowBlindDraw ? ', or the top card of any pile unseen' : ''}.</li>
         ${
-          options.eyeIn
+          options.battingStyle === 'turnOver'
+            ? `<li><b>No batting hand:</b> after the delivery, batters (No. 1-5) turn over the top card of each pile; all-rounders
+          (No. 6-8) pick any two piles and turn over their top cards; bowlers (No. 9-11) pick one pile and must play that card.
+          The batter plays one turned-over card; the others are discarded.</li>`
+            : `<li>The batter${options.bowlerCardVisible ? ' sees the delivery, then' : ''} plays a shot: one from hand${options.allowBlindDraw ? ', or the top card of any pile unseen' : ''}.</li>`
+        }
+        ${
+          options.eyeIn && options.battingStyle !== 'turnOver'
             ? `<li><b>Getting your eye in:</b> a new batter's cards all start face down (you can see their type, not the card).
           Each ball, after the delivery, you may look at one face-down card. Play a face-up card, the card you looked at, or an unseen card from a pile.
           Each ball you win lets you hold one more card face up (up to your hand size); otherwise the card you looked at goes back face down.</li>`
@@ -252,7 +259,7 @@ export default {
           Equal scores are a draw: the batter gets the <b>better</b> of the delivery's result and the shot's loss result.</li>
         <li><b>Chance:</b> draw a fielding card. Caught: out, and the fielding card goes in the over row. Dropped: dot ball. Lands safe: the runs on the card.
           (Fielding pack: ${fieldCounts[0]} caught, ${fieldCounts[1]} dropped, ${fieldCounts[2]} lands safe.)</li>
-        <li><b>Batting order:</b> batters (No. 1-5) hold ${options.battersHand} cards and replace each card from the same pile;
+        <li ${options.battingStyle === 'turnOver' ? 'hidden' : ''}><b>Batting order:</b> batters (No. 1-5) hold ${options.battersHand} cards and replace each card from the same pile;
           all-rounders (No. 6-8) hold ${options.allroundersHand} and bowlers (No. 9-11) hold ${options.bowlersHand},
           choosing which pile to draw from after each ball. When a new batter holds fewer cards, the player chooses which to throw away.</li>
         <li>The card whose result happened is laid in the over's row; six cards make the over. A batting card that gave its

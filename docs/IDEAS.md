@@ -77,6 +77,17 @@ Either side:
   face-up pool) or pre-built balanced XIs, alongside the random deal.
 - Bowlers see the batter's face-up cards?
 
+## Findings to design around
+
+- **Stale hands.** With batting hands, a batter keeps playing their best card
+  and replacing it, so the cards left in hand get worse (average score 2.8 v 3.1
+  for a fresh card, falling to 2.6). Tail-enders, who see fresh pile cards,
+  outscored batters. The turn-over batting style avoids this.
+- **Stale bowlers.** A bowler's second over uses the 6 cards left from their
+  first, i.e. the ones they chose not to bowl. Deliveries in overs 6-10 average
+  2.7 v 3.0 in overs 1-5, and runs per over rise from 6.7 to 10. Options: shuffle
+  played cards back in, or give each over its own fresh 6 cards.
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.
