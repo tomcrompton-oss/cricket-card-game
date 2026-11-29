@@ -35,6 +35,12 @@ export function losingResult(delivery, shot, loseRule) {
   return SEVERITY[shot.lose] > SEVERITY[delivery.result] ? shot.lose : delivery.result;
 }
 
+/** Per-bowler hand sizes from the bowlerHands option, e.g. "5,4,3,2,1". */
+export function bowlerHands(options) {
+  const parts = String(options.bowlerHands || '5,4,3,2,1').split(',').map((x) => Math.max(0, Math.min(12, Number(x) || 0)));
+  return BOWLERS.map((_, i) => parts[i] ?? 3);
+}
+
 const ROLES = [
   { role: 'Batter', from: 1, to: 5, option: 'battersHand', refill: 'samePile' },
   { role: 'All-rounder', from: 6, to: 8, option: 'allroundersHand', refill: 'choose' },
@@ -52,12 +58,23 @@ export default {
     overs: 10,
     wickets: 10,
     maxOversPerBowler: 2,
-    bowlerHandSize: 3,
+    bowlerRefill: false,
     allowBlindDraw: true,
     bowlerCardVisible: true,
+    eyeIn: true,
   },
 
+  // Each bowler has their own hand size (bowlerHands below).
+  hideOptions: ['bowlerHandSize'],
+
   options: [
+    {
+      key: 'bowlerHands',
+      label: `Hand size of each bowler (${BOWLERS.map((b) => b.name).join(', ')})`,
+      type: 'text',
+      default: '5,4,3,2,1',
+      pattern: '^\\s*\\d+(\\s*,\\s*\\d+){4}\\s*$',
+    },
     {
       key: 'loseRule',
       label: 'When the delivery wins, the result is',
@@ -83,14 +100,16 @@ export default {
     });
   },
 
-  buildBowlers() {
-    return BOWLERS.map((b) => {
+  buildBowlers(options) {
+    const hands = bowlerHands(options);
+    return BOWLERS.map((b, i) => {
       const count = (r) => b.cards.filter((c) => c[2] === r).length;
       return {
         id: b.id,
         name: b.name,
         color: b.color,
-        text: `${count('W')} wicket, ${count('chance')} chance cards`,
+        handSize: hands[i],
+        text: `Hand of ${hands[i]} · ${count('W')} wicket, ${count('chance')} chance cards`,
         cards: b.cards.map(([name, score, result]) => ({ name, score, result, corner: resultLabel(result) })),
       };
     });
@@ -173,9 +192,17 @@ export default {
     return `
       <ol>
         <li>Each over the bowling player picks a bowler (max ${options.maxOversPerBowler} overs each, not two in a row)
-          and draws ${options.bowlerHandSize || 'all their'} cards from that bowler's pile.</li>
+          and draws that bowler's hand: ${BOWLERS.map((b, i) => `${b.name} ${bowlerHands(options)[i]}`).join(', ')} cards.
+          ${options.bowlerRefill ? 'Played cards are replaced from the pile.' : 'Played cards are not replaced during the over: once the hand is empty, deliveries come from the top of the pile, unseen.'}</li>
         <li>The bowler plays a card${options.bowlerCardVisible ? ', face up' : ' face down'}: one from hand${options.allowBlindDraw ? ", or the top card of the bowler's pile unseen" : ''}.</li>
         <li>The batter${options.bowlerCardVisible ? ' sees the delivery, then' : ''} plays a shot: one from hand${options.allowBlindDraw ? ', or the top card of any pile unseen' : ''}.</li>
+        ${
+          options.eyeIn
+            ? `<li><b>Getting your eye in:</b> a new batter's cards all start face down (you can see their type, not the card).
+          Each ball, after the delivery, you may look at one face-down card. Play a face-up card, the card you looked at, or an unseen card from a pile.
+          Each ball you win lets you hold one more card face up (up to your hand size); otherwise the card you looked at goes back face down.</li>`
+            : ''
+        }
         <li>Higher score wins. If the shot wins, its runs are scored. If the delivery wins, the result is ${lose}.
           Bowling cards have even scores and batting cards odd, so there are no draws.</li>
         <li><b>Chance:</b> draw a fielding card. Caught: out, and the fielding card goes in the over row. Dropped: dot ball. Lands safe: the runs on the card.

@@ -42,13 +42,16 @@ function playRandom(game, { until = ['gameOver'], blindChance = 0.2 } = {}) {
       order.push(b);
       game.chooseBowler(b);
     } else if (game.phase === 'bowl') {
-      if (game.canBowlBlind() && game.rng() < blindChance) game.bowlBlind();
+      if (game.canBowlBlind() && (game.rng() < blindChance || !inn.bowlerHand.length)) game.bowlBlind();
       else game.bowl(pick(inn.bowlerHand.length));
     } else if (game.phase === 'bat') {
       const piles = inn.battingPiles ? inn.battingPiles.length : 1;
       const p = pick(piles);
-      if (game.canBatBlind(p) && game.rng() < blindChance) game.batBlind(p);
-      else game.bat(pick(inn.batterHand.length), { refillPile: pick(piles) });
+      const down = inn.batterHand.map((_, i) => i).filter((i) => game.canPeek(i));
+      if (down.length && game.rng() < 0.7) game.peek(down[pick(down.length)]);
+      const playable = inn.batterHand.map((_, i) => i).filter((i) => game.isFaceUp(inn.batterHand[i]));
+      if (game.canBatBlind(p) && (game.rng() < blindChance || !playable.length)) game.batBlind(p);
+      else game.bat(playable[pick(playable.length)], { refillPile: pick(piles) });
     } else if (game.phase === 'inningsOver') {
       game.nextInnings();
     }
@@ -141,6 +144,18 @@ test('playing a card unseen leaves the hand unchanged', () => {
   assert.deepEqual(game.current.batterHand.map((c) => c.uid), batterHand);
 });
 
+test('with unseen draws off, a bowler with an empty hand still bowls from the pile', () => {
+  const game = new Game({ ruleset: basic, seed: 8, options: { allowBlindDraw: false } });
+  const inn = game.current;
+  game.chooseBowler(inn.bowlers.find((b) => b.handSize === 1).index);
+  assert.equal(game.canBowlBlind(), false);
+  game.bowl(0);
+  game.peek(0);
+  game.bat(0);
+  if (game.pendingBatting) game.refillBatter(game.refillChoices()[0]);
+  if (game.phase === 'bowl') assert.equal(game.canBowlBlind(), true);
+});
+
 test('unseen draws can be switched off', () => {
   const game = new Game({ ruleset: stubRuleset({ runs: 0 }), options: { allowBlindDraw: false } });
   assert.equal(game.canBowlBlind(), false);
@@ -173,10 +188,12 @@ test('over planning avoids dead ends', () => {
 /** Plays one ball of the Basic game with fixed cards, bypassing the hands. */
 function rigBall(game, delivery, shot) {
   if (game.phase === 'chooseBowler') game.chooseBowler(game.availableBowlers()[0]);
-  game.bowl(0);
+  if (game.current.bowlerHand.length) game.bowl(0);
+  else game.bowlBlind();
   game.pendingDelivery = { kind: 'delivery', ...delivery };
   const inn = game.current;
   inn.batterHand[0] = { ...inn.batterHand[0], ...shot };
+  if (!game.isFaceUp(inn.batterHand[0])) game.peek(0);
   return game.bat(0);
 }
 
@@ -299,21 +316,68 @@ test('basic: 10 overs, 2 per bowler, never consecutive, every delivery bowled on
   }
 });
 
-test('basic: bowler draws a hand of 3 from their own pile and refills it', () => {
-  const game = new Game({ ruleset: basic, seed: 1 });
-  game.chooseBowler(game.availableBowlers()[0]);
-  const bowler = game.currentBowler;
+test('basic: bowlers hold 5, 4, 3, 2 and 1 cards, not replaced during the over', () => {
+  const game = new Game({ ruleset: basic, seed: 1, options: { wickets: 10 } });
   const inn = game.current;
-  assert.equal(inn.bowlerHand.length, 3);
-  assert.ok(inn.bowlerHand.every((c) => c.bowler === bowler.id));
-  assert.equal(bowler.deck.drawPile.length, 9);
+  assert.deepEqual(inn.bowlers.map((b) => b.handSize), [5, 4, 3, 2, 1]);
+  const pace = inn.bowlers.find((b) => b.id === 'pace');
+  game.chooseBowler(pace.index);
+  assert.equal(inn.bowlerHand.length, 5);
+  assert.equal(pace.deck.drawPile.length, 7);
+  const ball = () => {
+    if (game.pendingBatting) game.refillBatter(game.refillChoices()[0]);
+    if (!game.isFaceUp(inn.batterHand[0])) game.peek(0);
+    game.bat(0);
+  };
   game.bowl(0);
-  game.bat(0);
-  if (game.pendingBatting) game.refillBatter(game.refillChoices()[0]);
-  if (game.phase === 'bowl' && game.currentBowler === bowler) {
-    assert.equal(inn.bowlerHand.length, 3);
-    assert.equal(bowler.deck.drawPile.length, 8);
+  ball();
+  assert.equal(inn.bowlerHand.length, 4, 'played card not replaced');
+  for (let i = 0; i < 4; i++) {
+    game.bowl(0);
+    ball();
   }
+  assert.equal(inn.bowlerHand.length, 0);
+  assert.equal(game.canBowlBlind(), true, 'last ball comes from the pile, unseen');
+  game.bowlBlind();
+  ball();
+  assert.equal(pace.overs, 1);
+  assert.equal(pace.deck.drawPile.length, 6, 'second over has the 6 cards left');
+});
+
+test('basic: getting your eye in', () => {
+  const game = new Game({ ruleset: basic, seed: 6, options: { wickets: 10 } });
+  const inn = game.current;
+  assert.equal(inn.eyeIn, 0);
+  assert.ok(inn.batterHand.every((c) => !game.isFaceUp(c)), 'new batter: all cards face down');
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  game.pendingDelivery = { kind: 'delivery', name: 'Long Hop', score: 2, result: 'dot' };
+  assert.throws(() => game.bat(0), /face down/);
+  game.peek(2);
+  assert.throws(() => game.peek(1), 'only one look per ball');
+  const looked = inn.batterHand[2];
+  looked.score = 9; // make sure it wins
+  game.bat(2); // play the card looked at, and win
+  assert.equal(inn.eyeIn, 1);
+  assert.equal(inn.faceUp.size, 1, 'one card face up after a win');
+
+  // Lose a ball after looking at a card: it goes back face down.
+  game.bowl(0);
+  game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 10, result: 'dot' };
+  const down = inn.batterHand.findIndex((c) => !game.isFaceUp(c));
+  game.peek(down);
+  const lookedUid = inn.batterHand[down].uid;
+  game.batBlind(0); // play an unseen card instead, and lose (10 beats any shot)
+  assert.equal(inn.eyeIn, 1);
+  assert.ok(!inn.faceUp.has(lookedUid), 'looked-at card goes back face down');
+
+  // A wicket: the new batter starts with everything face down again.
+  game.bowl(0);
+  game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 10, result: 'W' };
+  game.batBlind(0);
+  assert.equal(inn.wickets, 1);
+  assert.equal(inn.eyeIn, 0);
+  assert.ok(inn.batterHand.every((c) => !game.isFaceUp(c)));
 });
 
 test('basic: hands always match the batter at the crease, through whole games', () => {
@@ -330,8 +394,11 @@ test('basic: hands always match the batter at the crease, through whole games', 
       }
       if (game.phase === 'bat') {
         const inn = game.current;
-        if (game.rng() < 0.2) game.batBlind(0);
-        else game.bat(Math.floor(game.rng() * inn.batterHand.length));
+        const down = inn.batterHand.findIndex((c, i) => game.canPeek(i));
+        if (down >= 0) game.peek(down);
+        const up = inn.batterHand.findIndex((c) => game.isFaceUp(c));
+        if (game.rng() < 0.2 || up < 0) game.batBlind(0);
+        else game.bat(up);
       }
     }
     assert.equal(game.phase, 'gameOver');
@@ -415,7 +482,7 @@ for (const ruleset of RULESETS) {
 
 test('smart batter plays the shot that wins, and avoids a losing shot that gets out', async () => {
   const { smartBatter } = await import('../tools/strategies.js');
-  const game = new Game({ ruleset: basic, seed: 9, options: { allowBlindDraw: false } });
+  const game = new Game({ ruleset: basic, seed: 9, options: { allowBlindDraw: false, eyeIn: false } });
   game.chooseBowler(game.availableBowlers()[0]);
   game.bowl(0);
   const inn = game.current;
@@ -430,12 +497,27 @@ test('smart batter plays the shot that wins, and avoids a losing shot that gets 
   assert.deepEqual(smartBatter(game, { wicketValue: 6 }), { type: 'bat', index: 0 });
 });
 
-test('simulated games with each batter strategy finish', async () => {
-  const { playGame, smartBatter, randomBatter } = await import('../tools/strategies.js');
+test('simulated games with each batter and bowler strategy finish', async () => {
+  const { playGame, smartBatter, randomBatter, smartBowler, randomBowler } = await import('../tools/strategies.js');
   for (const batter of [smartBatter, randomBatter]) {
-    for (let seed = 0; seed < 15; seed++) {
-      const game = playGame(new Game({ ruleset: basic, seed }), { batter });
-      assert.equal(game.phase, 'gameOver');
+    for (const bowler of [smartBowler, randomBowler]) {
+      for (let seed = 0; seed < 8; seed++) {
+        const game = playGame(new Game({ ruleset: basic, seed }), { batter, bowler });
+        assert.equal(game.phase, 'gameOver');
+      }
     }
   }
+});
+
+test('smart bowler concedes fewer runs than a random bowler', async () => {
+  const { playGame, smartBatter, smartBowler, randomBowler } = await import('../tools/strategies.js');
+  const avg = (bowler) => {
+    let runs = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const game = playGame(new Game({ ruleset: basic, seed: `b${seed}` }), { batter: smartBatter, bowler });
+      runs += game.innings[0].runs + game.innings[1].runs;
+    }
+    return runs / 80;
+  };
+  assert.ok(avg(smartBowler) < avg(randomBowler));
 });

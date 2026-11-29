@@ -15,7 +15,8 @@ hidden risk.
 - **Defensive shots survive W cards** if beaten by only 1 (play and miss).
 - **An "if beaten" corner on each shot card.** *(Built as the lose result.)*
 - **Getting your eye in.** Each surviving Defensive/Controlled shot gives +1
-  (max +3) to Attacking shots; a wicket resets it.
+  (max +3) to Attacking shots; a wicket resets it. *(Built differently: new
+  batters' cards start face down and each ball won turns one more face up.)*
 - **Pressure.** Two dots in a row give the bowler +1; any run clears it.
 - **Supply.** Smaller Attacking pile, or a limit of 2 Attacking shots per over.
 
@@ -67,8 +68,7 @@ Either side:
 
 ## Simulation
 
-- Build a **smart bowler** before balancing: with a random bowler the smart
-  batter's scores overstate a real batter's advantage.
+- ~~Build a smart bowler~~ *(built: tools/strategies.js)*.
 - Unseen draws were played on ~57% of balls by the smart batter when it could
   see the delivery; consider giving them a cost.
 

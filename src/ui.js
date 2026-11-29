@@ -83,6 +83,10 @@ function optionField(def, value) {
         .map((c) => `<option value="${esc(c.value)}" ${c.value === value ? 'selected' : ''}>${esc(c.label)}</option>`)
         .join('')}</select></label>`;
   }
+  if (def.type === 'text') {
+    return `<label class="field">${esc(def.label)}
+      <input type="text" name="${def.key}" id="opt-${def.key}" value="${esc(value)}" /></label>`;
+  }
   return `<label class="field">${esc(def.label)}
     <input type="number" name="${def.key}" value="${value}"
       ${def.min != null ? `min="${def.min}"` : ''} ${def.max != null ? `max="${def.max}"` : ''} /></label>`;
@@ -388,12 +392,13 @@ function playArea() {
   if (game.phase === 'bowl') {
     const b = game.currentBowler;
     const ballsLeft = 6 - (inn.balls % 6);
-    const blind = game.options.allowBlindDraw
+    const emptyHand = !inn.bowlerHand.length;
+    const blind = game.options.allowBlindDraw || emptyHand
       ? facedown({
           color: b?.color,
           label: 'Top card',
           sub: game.canBowlBlind()
-            ? `Play unseen · ${b ? b.deck.drawPile.length : inn.bowlingDeck.size} in pile`
+            ? `${emptyHand ? 'Hand empty: bowl' : 'Play'} unseen · ${b ? b.deck.drawPile.length || b.deck.size : inn.bowlingDeck.size} in pile`
             : 'Pile empty',
           attrs: 'data-action="bowl-blind"',
           disabled: !game.canBowlBlind(),
@@ -401,10 +406,12 @@ function playArea() {
       : '';
     return `
       <h2>${esc(game.bowlerName)}, choose a delivery</h2>
-      <p class="muted">${b ? `${esc(b.name)} · ` : ''}${ballsLeft} ball${ballsLeft === 1 ? '' : 's'} left this over.
-        Play a card from your hand${game.options.allowBlindDraw ? ', or the top card of the pile without looking' : ''}.</p>
+      <p class="muted">${b ? `${esc(b.name)} · ` : ''}${ballsLeft} ball${ballsLeft === 1 ? '' : 's'} left this over${
+        b && !game.options.bowlerRefill ? `, ${inn.bowlerHand.length} card${inn.bowlerHand.length === 1 ? '' : 's'} in hand (not replaced this over)` : ''
+      }.
+        ${emptyHand ? 'Your hand is empty: bowl the top card of the pile without looking.' : `Play a card from your hand${game.options.allowBlindDraw ? ', or the top card of the pile without looking' : ''}.`}</p>
       <div class="hand">${inn.bowlerHand.map((c, i) => card(c, { button: true, index: i })).join('')}
-        ${blind ? `<span class="hand-sep"></span>${blind}` : ''}</div>`;
+        ${blind ? `${emptyHand ? '' : '<span class="hand-sep"></span>'}${blind}` : ''}</div>`;
   }
 
   // phase === 'bat'
@@ -437,13 +444,19 @@ function playArea() {
     });
   }
 
-  const instructions = `Play a card from your hand${game.options.allowBlindDraw ? ', or the top card of a pile without looking' : ''}.`;
+  const anyDown = game.options.eyeIn && inn.batterHand.some((c) => !game.isFaceUp(c));
+  const instructions = anyDown && inn.peeked == null
+    ? `You may look at one face-down card first. Then play a face-up card${game.options.allowBlindDraw ? ', or the top card of a pile without looking' : ''}.`
+    : `Play a face-up card from your hand${game.options.allowBlindDraw ? ', or the top card of a pile without looking' : ''}.`;
 
   return `
     <h2>${esc(game.batterName)}, choose a shot</h2>
     ${(() => {
       const who = game.batterAt(inn);
-      return who.role ? `<p class="batter-tag">No. ${who.number} · ${esc(who.role)} · holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}</p>` : '';
+      const eye = game.options.eyeIn
+        ? ` · eye in: ${inn.eyeIn} of ${who.handSize} face up${inn.eyeIn === 0 ? ' (new batter)' : ''}`
+        : '';
+      return who.role ? `<p class="batter-tag">No. ${who.number} · ${esc(who.role)} · holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}${eye}</p>` : '';
     })()}
     <div class="reveal">${delivery}<span class="muted">${cb ? `${esc(cb.name)} is bowling. ` : ''}${
       !game.options.bowlerCardVisible
@@ -453,10 +466,21 @@ function playArea() {
           : ''
     }</span></div>
     <p class="muted">${instructions}</p>
-    <div class="hand">${inn.batterHand
-      .map((c, i) => card(c, { button: true, index: i }))
-      .join('')}</div>
+    <div class="hand">${inn.batterHand.map((c, i) => batterCard(c, i)).join('')}</div>
     ${pileButtons ? `<div class="hand piles">${pileButtons}</div>` : ''}`;
+}
+
+/** A card in the batter's hand: face up (playable), looked at this ball, or face down. */
+function batterCard(c, i) {
+  const inn = game.current;
+  if (game.isFaceUp(c)) {
+    const looked = inn.peeked === c.uid;
+    return card(c, { button: true, index: i, extraClass: looked ? 'peeked' : '' });
+  }
+  const pile = inn.battingPiles.find((p) => p.id === c.pile);
+  return game.canPeek(i)
+    ? facedown({ color: pile.color, label: pile.name, sub: 'Face down · look at this card', attrs: `data-peek="${i}"` })
+    : facedown({ color: pile.color, label: pile.name, sub: 'Face down', disabled: true });
 }
 
 /** After a ball: the batting player draws a card from a pile they choose, or throws cards away. */
@@ -490,6 +514,10 @@ function endNotice(ball) {
   const name = game.players[inn.battingPlayer];
   const notes = [];
   const justFinished = inn.done && inn.log[inn.log.length - 1] === ball;
+  if (game.options.eyeIn && ball.outcome.winner === 'batter' && !inn.done) {
+    const who = game.batterAt(inn);
+    if (inn.eyeIn > 0) notes.push(`Getting their eye in: ${name} can hold ${inn.eyeIn} of ${who.handSize} card${who.handSize === 1 ? '' : 's'} face up.`);
+  }
   if (ball.outcome.wicket && !inn.done) {
     const who = game.batterAt(inn);
     if (who.role) notes.push(`New batter: No. ${who.number}, ${who.role}, holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}.`);
@@ -549,6 +577,8 @@ app.addEventListener('click', (e) => {
     }
   } else if (d.refill != null && game.pendingBatting) {
     game.refillBatter(Number(d.refill));
+  } else if (d.peek != null && game.phase === 'bat') {
+    game.peek(Number(d.peek));
   } else if (d.discard != null && game.pendingBatting) {
     game.discardBatter(Number(d.discard));
   } else {

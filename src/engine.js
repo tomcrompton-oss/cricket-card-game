@@ -63,6 +63,12 @@ export const COMMON_OPTIONS = [
 export const BOWLER_OPTIONS = [
   { key: 'maxOversPerBowler', label: 'Max overs per bowler', type: 'number', default: 2, min: 1, max: 50 },
   {
+    key: 'bowlerRefill',
+    label: "Top up the bowler's hand after each ball (otherwise it isn't replaced during the over)",
+    type: 'boolean',
+    default: true,
+  },
+  {
     key: 'bowlerHandSize',
     label: "Bowler's hand size (0 = all of that bowler's remaining cards)",
     type: 'number',
@@ -73,6 +79,15 @@ export const BOWLER_OPTIONS = [
 ];
 
 /** Extra options used when a ruleset has separate batting piles. */
+export const EYE_OPTIONS = [
+  {
+    key: 'eyeIn',
+    label: "Getting your eye in: a new batter's cards start face down; each ball they may look at one, and each ball they win lets them hold one more face up",
+    type: 'boolean',
+    default: false,
+  },
+];
+
 export const PILE_OPTIONS = [
   {
     key: 'batterRefill',
@@ -95,8 +110,9 @@ export function optionDefs(ruleset) {
     ...COMMON_OPTIONS.filter((d) => !(ordered && d.key === 'handSize')),
     ...(ruleset.buildBowlers ? BOWLER_OPTIONS : []),
     ...(ruleset.buildBattingPiles && !ordered ? PILE_OPTIONS : []),
+    ...(ruleset.buildBattingPiles ? EYE_OPTIONS : []),
     ...(ruleset.options || []),
-  ];
+  ].filter((d) => !(ruleset.hideOptions || []).includes(d.key));
   const overrides = ruleset.defaults || {};
   return defs.map((d) => (d.key in overrides ? { ...d, default: overrides[d.key] } : d));
 }
@@ -116,6 +132,9 @@ export function resolveOptions(defs, values = {}) {
       v = v === true || v === 'true' || v === '1' || v === 'on';
     } else if (def.type === 'select') {
       if (!def.choices.some((c) => c.value === v)) v = def.default;
+    } else if (def.type === 'text') {
+      v = String(v);
+      if (def.pattern && !new RegExp(def.pattern).test(v)) v = def.default;
     }
     out[def.key] = v;
   }
@@ -302,6 +321,9 @@ export class Game {
       bowlers: null,
       currentBowler: null,
       lastOverBowler: null,
+      eyeIn: 0, // (eyeIn option) how many hand cards the batter may hold face up
+      faceUp: new Set(), // uids of face-up hand cards
+      peeked: null, // uid of the card looked at this ball
     };
     this.innings.push(inn);
     this.currentIndex = this.innings.length - 1;
@@ -340,6 +362,7 @@ export class Game {
         name: b.name,
         color: b.color,
         text: b.text || '',
+        handSize: b.handSize ?? null, // null: use the bowlerHandSize option
         deck: new Deck(instantiate(b.cards, { kind: 'delivery', bowler: b.id, color: b.color }), rng),
         overs: 0, // completed overs
         balls: 0,
@@ -387,14 +410,23 @@ export class Game {
     this.phase = 'bowl';
   }
 
+  /** Hand size of a bowler (their own, or the bowlerHandSize option). */
+  bowlerHandSizeOf(bowler) {
+    return bowler.handSize ?? this.options.bowlerHandSize;
+  }
+
   /** Tops up the current bowler's hand from their own pile. */
   fillBowlerHand() {
     const inn = this.current;
     const bowler = this.currentBowler;
-    const size = this.options.bowlerHandSize;
+    const size = this.bowlerHandSizeOf(bowler);
     const pile = bowler.deck.drawPile;
     if (size === 0) inn.bowlerHand.push(...pile.splice(0));
     else while (inn.bowlerHand.length < size && pile.length) inn.bowlerHand.push(pile.pop());
+    if (inn.bowlerHand.length === 0 && size !== 0 && !this.options.bowlerRefill) {
+      // Hand not replaced during the over: an empty hand means unseen cards from the pile.
+      return;
+    }
     if (inn.bowlerHand.length === 0) {
       // Every card used (e.g. extras ate some): recycle the bowler's discards.
       shuffle(bowler.deck.discardPile, this.rng);
@@ -406,8 +438,12 @@ export class Game {
 
   /** Can the bowler play the top card of their pile unseen? */
   canBowlBlind() {
-    if (!this.options.allowBlindDraw || this.phase !== 'bowl') return false;
+    if (this.phase !== 'bowl') return false;
     const bowler = this.currentBowler;
+    // An empty hand (not replaced during the over) means bowling from the pile, unseen,
+    // even when unseen draws are otherwise switched off.
+    if (bowler && this.current.bowlerHand.length === 0) return bowler.deck.size > 0;
+    if (!this.options.allowBlindDraw) return false;
     return bowler ? bowler.deck.drawPile.length > 0 : this.current.bowlingDeck.size > 0;
   }
 
@@ -426,7 +462,7 @@ export class Game {
   bowlBlind() {
     if (!this.canBowlBlind()) throw new Error('Cannot draw a blind delivery now');
     const bowler = this.currentBowler;
-    this.pendingDelivery = bowler ? bowler.deck.drawPile.pop() : this.current.bowlingDeck.draw();
+    this.pendingDelivery = bowler ? bowler.deck.draw() : this.current.bowlingDeck.draw();
     this.pendingDeliveryBlind = true;
     this.phase = 'bat';
   }
@@ -437,6 +473,54 @@ export class Game {
     const inn = this.current;
     if (inn.battingPiles) return (inn.battingPiles[pileIndex]?.deck.size || 0) > 0;
     return inn.battingDeck.size > 0;
+  }
+
+  // ------------------------------------------------- getting your eye in ----
+  // With the eyeIn option, inn.faceUp holds the uids of hand cards the batter
+  // can see. A new batter's cards are all face down (inn.eyeIn = 0). Each
+  // ball the batter may look at one face-down card (peek). Winning a ball
+  // raises inn.eyeIn by one (up to the hand size): the looked-at card stays
+  // face up, or another card is turned up. Otherwise it goes face down again.
+
+  /** Can the batter see (and so play) this hand card? */
+  isFaceUp(card, inn = this.current) {
+    return !this.options.eyeIn || inn.faceUp.has(card.uid) || inn.peeked === card.uid;
+  }
+
+  /** Can the batter look at a face-down card now? */
+  canPeek(index) {
+    const inn = this.current;
+    const card = inn.batterHand[index];
+    return !!(this.options.eyeIn && this.phase === 'bat' && card && inn.peeked == null && !this.isFaceUp(card));
+  }
+
+  /** The batter looks at one face-down card this ball. */
+  peek(index) {
+    if (!this.canPeek(index)) throw new Error('Cannot look at that card now');
+    this.current.peeked = this.current.batterHand[index].uid;
+  }
+
+  /** Re-applies face-up/face-down after the hand or eyeIn changed. */
+  updateFaces(inn, { won = false, newBatter = false } = {}) {
+    if (!this.options.eyeIn) return;
+    const peeked = inn.peeked;
+    inn.peeked = null;
+    if (newBatter) {
+      inn.eyeIn = 0;
+      inn.faceUp.clear();
+      return;
+    }
+    const inHand = new Set(inn.batterHand.map((c) => c.uid));
+    for (const uid of [...inn.faceUp]) if (!inHand.has(uid)) inn.faceUp.delete(uid);
+    if (won) inn.eyeIn = Math.min(inn.eyeIn + 1, this.batterAt(inn).handSize);
+    const want = Math.min(inn.eyeIn, inn.batterHand.length);
+    // Turn cards up: the one looked at first, then the newest.
+    const order = [peeked, ...inn.batterHand.map((c) => c.uid).reverse()];
+    for (const uid of order) {
+      if (inn.faceUp.size >= want) break;
+      if (uid != null && inHand.has(uid)) inn.faceUp.add(uid);
+    }
+    while (inn.faceUp.size > want) inn.faceUp.delete([...inn.faceUp].pop());
   }
 
   /**
@@ -455,6 +539,9 @@ export class Game {
     if (this.phase !== 'bat') throw new Error(`Cannot bat during phase "${this.phase}"`);
     if (this.pendingBatting) throw new Error('The batting player must finish choosing their cards first');
     const inn = this.current;
+    if (inn.batterHand[index] && !this.isFaceUp(inn.batterHand[index])) {
+      throw new Error('That card is face down: look at it first, or play an unseen card from a pile');
+    }
     const [shot] = inn.batterHand.splice(index, 1);
     if (!shot) throw new Error(`No batting card at index ${index}`);
     return this.resolveBall(shot, false, refillPile);
@@ -499,6 +586,7 @@ export class Game {
     if (!pile || pile.deck.size === 0) throw new Error(`Cannot draw from pile ${pileIndex}`);
     inn.batterHand.push(pile.deck.draw());
     sortByPile(inn);
+    this.updateFaces(inn);
     this.pendingBatting.refill--;
     this.clearPendingBatting();
   }
@@ -510,6 +598,7 @@ export class Game {
     const [card] = inn.batterHand.splice(handIndex, 1);
     if (!card) throw new Error(`No batting card at index ${handIndex}`);
     inn.battingPiles.find((p) => p.id === card.pile).deck.discard(card);
+    this.updateFaces(inn);
     this.pendingBatting.discard--;
     this.clearPendingBatting();
   }
@@ -594,7 +683,10 @@ export class Game {
     if (inn.battingPiles) {
       inn.battingPiles.find((p) => p.id === shot.pile).deck.discard(shot);
       // No hand to sort out once the side is all out.
-      if (inn.wickets < this.options.wickets) this.settleBatterHand(inn, shotBlind ? null : shot.pile, refillPile);
+      if (inn.wickets < this.options.wickets) {
+        this.settleBatterHand(inn, shotBlind ? null : shot.pile, refillPile);
+        this.updateFaces(inn, { won: outcome.winner === 'batter', newBatter: outcome.wicket });
+      }
     } else {
       inn.battingDeck.discard(shot);
       if (!shotBlind) {
@@ -614,7 +706,7 @@ export class Game {
         shuffle(bowler.deck.drawPile, this.rng);
         inn.lastOverBowler = inn.currentBowler;
         inn.currentBowler = null;
-      } else {
+      } else if (this.options.bowlerRefill) {
         this.fillBowlerHand();
       }
     } else {

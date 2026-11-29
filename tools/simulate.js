@@ -5,12 +5,13 @@
 // Usage:
 //   node tools/simulate.js                                  # every ruleset, random play
 //   node tools/simulate.js basic batter=smart               # smart batter v random bowler
+//   node tools/simulate.js basic batter=smart bowler=smart  # both smart
 //   node tools/simulate.js basic batter=smart wicketValue=10 games=5000 bowlerCardVisible=false
 //
 // Simulator settings:
 //   games=N           number of games (default 2000)
 //   batter=NAME       batting strategy: random | smart (default random)
-//   bowler=NAME       bowling strategy: random (default random)
+//   bowler=NAME       bowling strategy: random | smart (default random)
 //   wicketValue=N     (smart batter) how many runs it thinks a wicket is worth (default 6)
 //   blindChance=P     (random players) chance of playing a pile's top card unseen (default 0.2)
 // Any other key=value is a game option (see docs/RULESETS.md), e.g. overs=5.
@@ -84,7 +85,7 @@ for (const ruleset of rulesets) {
 
   console.log(
     `\n${ruleset.name} (${ruleset.id}): ${games} games, batter=${batterName}, bowler=${bowlerName}` +
-      (batterName === 'smart' ? `, wicketValue=${params.wicketValue}` : ''),
+      (batterName === 'smart' || bowlerName === 'smart' ? `, wicketValue=${params.wicketValue}` : ''),
   );
   console.log(`  options: ${JSON.stringify(resolved)}`);
   console.log(`  innings score: mean ${mean(runs).toFixed(1)}, median ${pct(0.5)}, 10th-90th pct ${pct(0.1)}-${pct(0.9)}`);

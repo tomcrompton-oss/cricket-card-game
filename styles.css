@@ -327,3 +327,4 @@ button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; 
 .batter-tag { font-weight: 600; color: var(--muted); margin-top: -0.4rem; }
 .choice { border-top: 1px solid var(--rule); margin-top: 0.75rem; padding-top: 0.5rem; }
 .table-scroll { overflow-x: auto; }
+.card.peeked { box-shadow: 0 0 0 3px var(--highlight); }

@@ -38,8 +38,10 @@ bookmark or share a link to a particular rules variant.
   bowlers, each with its own colour and 12 delivery cards: Pace, Swing, Seam,
   Off Spinner, Leg Spinner. That's 2 overs per bowler.
 - Each over, the bowling player picks a bowler (never the same bowler two overs
-  in a row) and draws 3 cards from that bowler's pile. Each ball they play a
-  card from their hand, or the top card of the pile without looking.
+  in a row) and draws that bowler's hand: Pace 5 cards, Swing 4, Seam 3, Off
+  Spinner 2, Leg Spinner 1 (a setting). Played cards are **not replaced during
+  the over**: once the hand is empty, deliveries come from the top of the
+  bowler's pile, unseen.
 - The batter **sees the delivery**, then plays a shot from their hand or the top
   card of the Defensive, Controlled or Attacking pile without looking.
 - Every card has a **score out of 10**; the higher score wins. Bowling scores are
@@ -50,6 +52,10 @@ bookmark or share a link to a particular rules variant.
     delivery wins, the more serious of the two results happens (a setting).
   - **Chance:** draw a card from the **fielding pack**: caught (out, and the
     fielding card goes in the over row), dropped (dot ball) or lands safe (1 or 2 runs).
+- **Getting your eye in:** a new batter's cards start face down (type visible,
+  card not). Each ball, after the delivery, they may look at one face-down
+  card, then play a face-up card, the card they looked at, or an unseen card
+  from a pile. Each ball they win lets them hold one more card face up.
 - **Batting order:** batters (No. 1-5) hold 3 cards, one of each type, and
   replace each card from the same pile. All-rounders (No. 6-8) hold 2 and
   bowlers (No. 9-11) hold 1; they choose which pile to draw from after each
@@ -67,16 +73,19 @@ See [docs/RULESETS.md](docs/RULESETS.md) for how to add or change a ruleset.
 
 Plays thousands of computer-vs-computer games and reports typical scores,
 wickets and win rates. It's a quick way to see whether a rules change makes the
-game too high- or low-scoring. Players can be `random` or, for batting, `smart`:
-the smart batter looks at the delivery and plays whichever card (or unseen pile
-draw) gives the most runs on average, avoiding wickets. See `tools/strategies.js`.
+game too high- or low-scoring. Batters and bowlers can be `random` or `smart`.
+The smart batter looks at the delivery and plays whichever card (or unseen pile
+draw) gives the most runs on average, avoiding wickets. The smart bowler sees
+only what a bowler at the table sees (the colours of the batter's cards and
+which are face up) and plays the delivery a smart batter would do worst
+against. See `tools/strategies.js`.
 
 ```bash
 node tools/simulate.js
 ```
 
 ```bash
-node tools/simulate.js basic batter=smart games=5000 allowBlindDraw=false
+node tools/simulate.js basic batter=smart bowler=smart games=5000 eyeIn=false
 ```
 
 ## Tests
