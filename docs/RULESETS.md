@@ -46,14 +46,27 @@ export default {
   // ...OR buildBattingDeck (one shared deck).
   // buildBattingDeck(options, rng) { return [{ kind: 'shot', name: 'Drive' }]; },
 
+  // Optional: a fielding pack. resolve() can draw from it with field().
+  buildFieldingDeck(options, rng) {
+    return [{ name: 'Caught at Slip', result: 'caught', corner: 'W' }];
+  },
+
+  // Optional: a batting order. Each entry sets the hand size of the batter at
+  // that position and how they refill ('samePile', 'choose' or 'random').
+  // Replaces the handSize and batterRefill options.
+  battingOrder(options) {
+    return [{ number: 1, role: 'Batter', handSize: 3, refill: 'samePile' } /* ...11 entries */];
+  },
+
   // Decide what happens when a delivery meets a shot.
   // `bowler` is set when using buildBowlers. `rng()` gives a random number in [0, 1).
-  resolve({ delivery, shot, bowler, options, rng, innings, game }) {
+  resolve({ delivery, shot, bowler, options, rng, innings, game, field }) {
     return {
       runs: 4,              // runs scored
       wicket: false,        // true if the batter is out
       extra: null,          // 'wide' or 'no-ball': runs count but the ball doesn't
-      winner: 'batter',     // 'bowler' | 'batter': that card is laid in the over row
+      winner: 'batter',     // 'bowler' | 'batter' | 'fielder': that card is laid in the over row
+      fielding: null,       // the fielding card drawn with field(), if any
       text: 'Driven for four.',
     };
   },
@@ -64,7 +77,8 @@ export default {
 ```
 
 Card fields the UI knows about: `name`, `text`, `score` (shown big, "/10"),
-`corner` (the result badge in the top-right, e.g. `W`, `Dot`, `4`).
+`corner` (the result badge in the top-right, e.g. `W`, `Dot`, `4`),
+`cornerLose` (a second badge, "if beaten", for shot cards).
 
 Cards can carry any extra fields you like (`threat`, `value`, `category`,
 ...). The engine copies them through untouched, so `resolve` can use them.

@@ -4,52 +4,96 @@
 // - Bowling player picks a bowler each over and holds a hand drawn from
 //   that bowler's pile; each ball they play a card from hand or the top
 //   card of the bowler's pile unseen.
-// - Batter holds a hand from Defensive / Controlled / Attacking piles; each
-//   ball they play a card from hand or the top card of a pile unseen.
-// - Every card has a score out of 10 and a result in its corner. The higher
-//   score wins and the winning card's result happens: W or dot for a
-//   delivery, runs for a shot.
+// - Batter sees the delivery, then plays a shot from hand or the top card of
+//   a Defensive / Controlled / Attacking pile unseen.
+// - Every card has a score out of 10. The higher score wins.
+//     Bowling card: one result (dot / chance / W) if the delivery wins.
+//     Batting card: runs if the shot wins, and a result (dot / chance / W) if it loses.
+//   A "chance" means drawing a fielding card: caught (out), dropped or lands safe.
+// - Batting order: batters 1-5 hold 3 cards (one of each type), all-rounders
+//   6-8 hold 2 and bowlers 9-11 hold 1; the lower order choose which pile
+//   to draw from.
 //
 // Card data lives in basic-cards.js.
 
-import { BOWLERS, BATTING_PILES } from './basic-cards.js';
+import { BOWLERS, BATTING_PILES, FIELDING } from './basic-cards.js';
 
+/** Label shown in a card's corner for a result. */
 export function resultLabel(result) {
   if (result === 'W') return 'W';
-  return Number(result) === 0 ? 'Dot' : String(result);
+  if (result === 'chance') return 'Chance';
+  if (result === 'dot' || Number(result) === 0) return 'Dot';
+  return String(result);
 }
+
+const SEVERITY = { dot: 0, chance: 1, W: 2 };
+
+/** What happens when the bowler wins, by the loseRule option. */
+export function losingResult(delivery, shot, loseRule) {
+  if (loseRule === 'delivery') return delivery.result;
+  if (loseRule === 'shot') return shot.lose;
+  return SEVERITY[shot.lose] > SEVERITY[delivery.result] ? shot.lose : delivery.result;
+}
+
+const ROLES = [
+  { role: 'Batter', from: 1, to: 5, option: 'battersHand', refill: 'samePile' },
+  { role: 'All-rounder', from: 6, to: 8, option: 'allroundersHand', refill: 'choose' },
+  { role: 'Bowler', from: 9, to: 11, option: 'bowlersHand', refill: 'choose' },
+];
 
 export default {
   id: 'basic',
   name: 'Basic game',
   description:
-    'Pick a bowler each over. Play a card from hand or draw one unseen. Higher score out of 10 wins and its corner result happens.',
+    'Pick a bowler each over; the batter sees the delivery and answers. Higher score wins; chances go to a fielding card. Batters, all-rounders and bowlers hold 3, 2 and 1 cards.',
 
   defaults: {
     format: 'alternate',
     overs: 10,
     wickets: 10,
-    handSize: 3,
     maxOversPerBowler: 2,
     bowlerHandSize: 3,
     allowBlindDraw: true,
     bowlerCardVisible: true,
-    batterRefill: 'samePile',
+  },
+
+  options: [
+    {
+      key: 'loseRule',
+      label: 'When the delivery wins, the result is',
+      type: 'select',
+      default: 'worse',
+      choices: [
+        { value: 'worse', label: "The more serious of the delivery's result and the shot's lose result" },
+        { value: 'delivery', label: "The delivery's result" },
+        { value: 'shot', label: "The shot's lose result" },
+      ],
+    },
+    { key: 'battersHand', label: 'Cards held by batters (No. 1-5)', type: 'number', default: 3, min: 1, max: 6 },
+    { key: 'allroundersHand', label: 'Cards held by all-rounders (No. 6-8)', type: 'number', default: 2, min: 1, max: 6 },
+    { key: 'bowlersHand', label: 'Cards held by bowlers (No. 9-11)', type: 'number', default: 1, min: 1, max: 6 },
+  ],
+
+  /** Who bats at each position: role, hand size and how they refill their hand. */
+  battingOrder(options) {
+    return Array.from({ length: 11 }, (_, i) => {
+      const number = i + 1;
+      const r = ROLES.find((x) => number >= x.from && number <= x.to);
+      return { number, role: r.role, handSize: options[r.option], refill: r.refill };
+    });
   },
 
   buildBowlers() {
-    return BOWLERS.map((b) => ({
-      id: b.id,
-      name: b.name,
-      color: b.color,
-      text: `${b.cards.filter((c) => c[2] === 'W').length} wicket cards`,
-      cards: b.cards.map(([name, score, result]) => ({
-        name,
-        score,
-        result,
-        corner: resultLabel(result),
-      })),
-    }));
+    return BOWLERS.map((b) => {
+      const count = (r) => b.cards.filter((c) => c[2] === r).length;
+      return {
+        id: b.id,
+        name: b.name,
+        color: b.color,
+        text: `${count('W')} wicket, ${count('chance')} chance cards`,
+        cards: b.cards.map(([name, score, result]) => ({ name, score, result, corner: resultLabel(result) })),
+      };
+    });
   },
 
   buildBattingPiles() {
@@ -57,63 +101,93 @@ export default {
       id: p.id,
       name: p.name,
       color: p.color,
-      cards: p.cards.map(([name, score, runs]) => ({
+      cards: p.cards.map(([name, score, win, lose]) => ({
         name,
         score,
-        runs,
+        win,
+        lose,
+        runs: win,
         category: p.id,
-        text: p.name,
-        corner: resultLabel(runs),
+        corner: resultLabel(win),
+        cornerLose: resultLabel(lose),
       })),
     }));
   },
 
-  resolve({ delivery, shot }) {
+  buildFieldingDeck() {
+    return FIELDING.map(([name, result, runs]) => ({
+      name,
+      result,
+      runs,
+      corner: result === 'caught' ? 'W' : resultLabel(runs),
+      text: result === 'caught' ? 'Out' : result === 'dropped' ? 'Not out' : `Not out, ${runs} run${runs === 1 ? '' : 's'}`,
+    }));
+  },
+
+  resolve({ delivery, shot, options, field }) {
+    const vs = `${delivery.name} (${delivery.score}) v ${shot.name} (${shot.score})`;
     // Bowling scores are even and batting scores odd, so there are no draws.
     // If edited card data ever makes them equal, treat it as a dot ball.
-    const vs = `${delivery.name} (${delivery.score}) v ${shot.name} (${shot.score})`;
     if (delivery.score === shot.score) return { runs: 0, winner: null, text: `${vs}: level, dot ball.` };
+
     const winner = delivery.score > shot.score ? 'bowler' : 'batter';
-    if (winner === 'bowler') {
-      return delivery.result === 'W'
-        ? { wicket: true, winner, text: `${vs}: bowler wins, WICKET!` }
-        : { runs: 0, winner, text: `${vs}: bowler wins, dot ball.` };
+    const result = winner === 'batter' ? shot.win : losingResult(delivery, shot, options.loseRule);
+    const who = winner === 'batter' ? 'batter wins' : 'bowler wins';
+
+    if (result === 'chance') {
+      const f = field();
+      if (f.result === 'caught') {
+        return { wicket: true, winner: 'fielder', fielding: f, text: `${vs}: ${who}, a chance... ${f.name}! OUT!` };
+      }
+      const runs = f.runs || 0;
+      return {
+        runs,
+        winner,
+        fielding: f,
+        text: `${vs}: ${who}, a chance... ${f.name}${runs ? `, ${runs} run${runs === 1 ? '' : 's'}` : ', dot ball'}.`,
+      };
     }
-    const runs = shot.runs;
-    return {
-      runs,
-      winner,
-      text: `${vs}: batter wins, ${runs === 0 ? 'dot ball' : `${runs} run${runs === 1 ? '' : 's'}`}.`,
-    };
+    if (result === 'W') return { wicket: true, winner, text: `${vs}: ${who}, WICKET!` };
+    const runs = result === 'dot' ? 0 : Number(result);
+    return { runs, winner, text: `${vs}: ${who}, ${runs === 0 ? 'dot ball' : `${runs} run${runs === 1 ? '' : 's'}`}.` };
   },
 
   rulesHtml(options) {
+    const tag = (r) => (r === 'W' ? '<b>W</b>' : r === 'chance' ? '<b>C</b>' : '');
     const bowlerRows = BOWLERS.map(
       (b) =>
         `<tr><th><span class="swatch" style="background:${b.color}"></span>${b.name}</th>
-         <td>${b.cards.map(([n, s, r]) => `${n} ${s}${r === 'W' ? '<b>W</b>' : ''}`).join(', ')}</td></tr>`,
+         <td>${b.cards.map(([n, s, r]) => `${n} ${s}${tag(r)}`).join(', ')}</td></tr>`,
     ).join('');
     const pileRows = BATTING_PILES.map(
       (p) =>
         `<tr><th><span class="swatch" style="background:${p.color}"></span>${p.name}</th>
-         <td>${p.cards.map(([n, s, r]) => `${n} ${s}<b>/${r}</b>`).join(', ')}</td></tr>`,
+         <td>${p.cards.map(([n, s, w, l]) => `${n} ${s}<b>/${w}</b>${tag(l)}`).join(', ')}</td></tr>`,
     ).join('');
+    const fieldCounts = ['caught', 'dropped', 'safe'].map((r) => FIELDING.filter((f) => f[1] === r).length);
+    const lose = {
+      worse: "the more serious of the delivery's result and the shot's lose result (W, then Chance, then Dot)",
+      delivery: "the delivery's result",
+      shot: "the shot's lose result",
+    }[options.loseRule];
     return `
       <ol>
         <li>Each over the bowling player picks a bowler (max ${options.maxOversPerBowler} overs each, not two in a row)
           and draws ${options.bowlerHandSize || 'all their'} cards from that bowler's pile.</li>
-        <li>The bowler plays a card${options.bowlerCardVisible ? ', face up' : ' face down'}: one from hand${options.allowBlindDraw ? ', or the top card of the bowler\'s pile unseen' : ''}.</li>
-        <li>The batter (hand of ${options.handSize})${options.bowlerCardVisible ? ' sees the delivery, then' : ''} plays a shot: one from hand${options.allowBlindDraw ? ', or the top card of any pile unseen' : ''}.
-          After playing from hand they draw a replacement ${
-            { samePile: 'from the same pile, so they keep one card of each type', choose: 'from a pile of their choice once the ball is over', random: 'from a random pile' }[options.batterRefill]
-          }.</li>
-        <li>Higher score wins. The winner's corner result happens: <b>W</b> or <b>Dot</b> for a delivery, runs for a shot.
+        <li>The bowler plays a card${options.bowlerCardVisible ? ', face up' : ' face down'}: one from hand${options.allowBlindDraw ? ", or the top card of the bowler's pile unseen" : ''}.</li>
+        <li>The batter${options.bowlerCardVisible ? ' sees the delivery, then' : ''} plays a shot: one from hand${options.allowBlindDraw ? ', or the top card of any pile unseen' : ''}.</li>
+        <li>Higher score wins. If the shot wins, its runs are scored. If the delivery wins, the result is ${lose}.
           Bowling cards have even scores and batting cards odd, so there are no draws.</li>
-        <li>The winning card is laid in the over's row; six cards make the over. Then pick the next bowler.</li>
+        <li><b>Chance:</b> draw a fielding card. Caught: out, and the fielding card goes in the over row. Dropped: dot ball. Lands safe: the runs on the card.
+          (Fielding pack: ${fieldCounts[0]} caught, ${fieldCounts[1]} dropped, ${fieldCounts[2]} lands safe.)</li>
+        <li><b>Batting order:</b> batters (No. 1-5) hold ${options.battersHand} cards and replace each card from the same pile;
+          all-rounders (No. 6-8) hold ${options.allroundersHand} and bowlers (No. 9-11) hold ${options.bowlersHand},
+          choosing which pile to draw from after each ball. When a new batter holds fewer cards, the player chooses which to throw away.</li>
+        <li>The winning card is laid in the over's row; six cards make the over.</li>
       </ol>
-      <p><b>Bowlers</b> (name, score, <b>W</b> = wicket card):</p>
-      <table class="rules-table"><tbody>${bowlerRows}</tbody></table>
-      <p><b>Batting piles</b> (name, score<b>/runs</b>):</p>
-      <table class="rules-table"><tbody>${pileRows}</tbody></table>`;
+      <p><b>Bowlers</b> (name, score, <b>W</b> wicket, <b>C</b> chance, otherwise dot):</p>
+      <div class="table-scroll"><table class="rules-table"><tbody>${bowlerRows}</tbody></table></div>
+      <p><b>Batting piles</b> (name, score<b>/runs if it wins</b>, then <b>W</b> or <b>C</b> if losing is a wicket or chance, otherwise dot):</p>
+      <div class="table-scroll"><table class="rules-table"><tbody>${pileRows}</tbody></table></div>`;
   },
 };

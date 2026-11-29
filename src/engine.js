@@ -89,10 +89,12 @@ export const PILE_OPTIONS = [
 
 /** All option definitions for a ruleset, with the ruleset's default overrides applied. */
 export function optionDefs(ruleset) {
+  // A ruleset with a batting order sets hand sizes and refills per batter itself.
+  const ordered = typeof ruleset.battingOrder === 'function';
   const defs = [
-    ...COMMON_OPTIONS,
+    ...COMMON_OPTIONS.filter((d) => !(ordered && d.key === 'handSize')),
     ...(ruleset.buildBowlers ? BOWLER_OPTIONS : []),
-    ...(ruleset.buildBattingPiles ? PILE_OPTIONS : []),
+    ...(ruleset.buildBattingPiles && !ordered ? PILE_OPTIONS : []),
     ...(ruleset.options || []),
   ];
   const overrides = ruleset.defaults || {};
@@ -211,7 +213,12 @@ export class Game {
     this.innings = [];
     this.result = null;
     this.lastBall = null;
-    this.pendingRefill = null;
+    // Choices the batting player owes after a ball: { innings, refill, discard }.
+    this.pendingBatting = null;
+    this.battingOrder = typeof ruleset.battingOrder === 'function' ? ruleset.battingOrder(this.options) : null;
+    this.fieldingDeck = ruleset.buildFieldingDeck
+      ? new Deck(instantiate(ruleset.buildFieldingDeck(this.options, this.rng), { kind: 'fielding' }), this.rng)
+      : null;
     this.currentIndex = 0;
     this.startInnings(0);
     if (this.alternate) {
@@ -254,6 +261,18 @@ export class Game {
 
   get batterName() {
     return this.players[this.current.battingPlayer];
+  }
+
+  /**
+   * The batter at the crease for an innings: { number, role, handSize, refill }.
+   * Without a batting order every batter uses the handSize and batterRefill options.
+   */
+  batterAt(inn = this.current) {
+    const number = inn.wickets + 1;
+    if (!this.battingOrder) {
+      return { number, role: null, handSize: this.options.handSize, refill: this.options.batterRefill || 'samePile' };
+    }
+    return this.battingOrder[Math.min(inn.wickets, this.battingOrder.length - 1)];
   }
 
   /** The bowler currently bowling (bowlers mode), or null. */
@@ -299,7 +318,8 @@ export class Game {
         deck: new Deck(instantiate(p.cards, { kind: 'shot', pile: p.id, color: p.color }), rng),
       }));
       // Deal round-robin across the piles so the opening hand is mixed.
-      for (let i = 0; inn.batterHand.length < options.handSize && i < options.handSize * 4; i++) {
+      const size = this.batterAt(inn).handSize;
+      for (let i = 0; inn.batterHand.length < size && i < size * 4; i++) {
         const c = inn.battingPiles[i % inn.battingPiles.length].deck.draw();
         if (c) inn.batterHand.push(c);
       }
@@ -422,66 +442,101 @@ export class Game {
   /**
    * Batter plays the card at `index` in their hand; the ball is resolved.
    *
-   * Piles mode, by the batterRefill option:
-   *   'samePile' - the replacement comes from the pile of the card played.
+   * Piles mode: after the ball the hand is brought to the size the batter at
+   * the crease holds (see batterAt). A missing card is drawn by their refill rule:
+   *   'samePile' - from the pile of the card just played.
    *   'random'   - from a random pile.
-   *   'choose'   - from `refillPile` if given; otherwise the batter chooses
-   *                after the ball with refillBatter(pileIndex)
-   *                (see pendingRefill).
+   *   'choose'   - from `refillPile` if given here; otherwise the player
+   *                chooses after the ball with refillBatter(pileIndex).
+   * If a new batter holds fewer cards, the player throws the extras away
+   * with discardBatter(handIndex). Both show up in pendingBatting.
    */
   bat(index, { refillPile } = {}) {
     if (this.phase !== 'bat') throw new Error(`Cannot bat during phase "${this.phase}"`);
-    if (this.pendingRefill) throw new Error('The batter must draw a replacement card first');
+    if (this.pendingBatting) throw new Error('The batting player must finish choosing their cards first');
     const inn = this.current;
     const [shot] = inn.batterHand.splice(index, 1);
     if (!shot) throw new Error(`No batting card at index ${index}`);
-    let replacement = null;
-    if (inn.battingPiles) {
-      const mode = this.options.batterRefill;
-      let pile = null;
-      if (mode === 'samePile') pile = inn.battingPiles.find((p) => p.id === shot.pile);
-      else if (mode === 'choose' && refillPile != null) pile = inn.battingPiles[refillPile];
-      if (mode === 'choose' && refillPile == null) {
-        this.pendingRefill = { innings: this.currentIndex };
-      } else {
-        if (!pile || pile.deck.size === 0) {
-          const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
-          pile = piles.length ? piles[Math.floor(this.rng() * piles.length)] : null;
-        }
-        replacement = pile ? pile.deck.draw() : null;
-      }
-    }
-    // (single-deck mode draws its replacement after discarding, so a small deck can recycle)
-    return this.resolveBall(shot, false, replacement);
+    return this.resolveBall(shot, false, refillPile);
   }
 
-  /** Piles that the batter may draw their pending replacement card from. */
+  /** Brings an innings' batting hand to the current batter's hand size. */
+  settleBatterHand(inn, playedPile, refillPile) {
+    const { handSize, refill: mode } = this.batterAt(inn);
+    let refill = Math.max(0, handSize - inn.batterHand.length);
+    const discard = Math.max(0, inn.batterHand.length - handSize);
+    while (refill > 0) {
+      let pile = null;
+      if (mode === 'samePile' && playedPile) pile = inn.battingPiles.find((p) => p.id === playedPile);
+      else if (mode === 'choose' && refillPile != null) pile = inn.battingPiles[refillPile];
+      else if (mode === 'choose') break; // the player chooses after the ball
+      playedPile = null;
+      refillPile = null;
+      if (!pile || pile.deck.size === 0) {
+        const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+        pile = piles.length ? piles[Math.floor(this.rng() * piles.length)] : null;
+      }
+      if (!pile) break;
+      inn.batterHand.push(pile.deck.draw());
+      refill--;
+    }
+    sortByPile(inn);
+    this.pendingBatting = refill || discard ? { innings: this.innings.indexOf(inn), refill, discard } : null;
+  }
+
+  /** Piles that the batting player may draw a pending card from. */
   refillChoices() {
-    if (!this.pendingRefill) return [];
-    const inn = this.innings[this.pendingRefill.innings];
+    if (!this.pendingBatting?.refill) return [];
+    const inn = this.innings[this.pendingBatting.innings];
     return inn.battingPiles.filter((p) => p.deck.size > 0).map((p) => p.index);
   }
 
-  /** (batterRefill 'choose') The batter draws their replacement card, after the ball. */
+  /** The batting player draws a card they are owed, from the pile they choose. */
   refillBatter(pileIndex) {
-    if (!this.pendingRefill) throw new Error('No replacement card is due');
-    const inn = this.innings[this.pendingRefill.innings];
+    if (!this.pendingBatting?.refill) throw new Error('No card is due');
+    const inn = this.innings[this.pendingBatting.innings];
     const pile = inn.battingPiles[pileIndex];
     if (!pile || pile.deck.size === 0) throw new Error(`Cannot draw from pile ${pileIndex}`);
     inn.batterHand.push(pile.deck.draw());
     sortByPile(inn);
-    this.pendingRefill = null;
+    this.pendingBatting.refill--;
+    this.clearPendingBatting();
+  }
+
+  /** The batting player throws away a card (a new batter holds fewer cards). */
+  discardBatter(handIndex) {
+    if (!this.pendingBatting?.discard) throw new Error('No card needs to be thrown away');
+    const inn = this.innings[this.pendingBatting.innings];
+    const [card] = inn.batterHand.splice(handIndex, 1);
+    if (!card) throw new Error(`No batting card at index ${handIndex}`);
+    inn.battingPiles.find((p) => p.id === card.pile).deck.discard(card);
+    this.pendingBatting.discard--;
+    this.clearPendingBatting();
+  }
+
+  clearPendingBatting() {
+    const p = this.pendingBatting;
+    if (p && !p.refill && !p.discard) this.pendingBatting = null;
   }
 
   /** Batter plays the top card of a pile (or the deck) without seeing it first. */
   batBlind(pileIndex = 0) {
     if (!this.canBatBlind(pileIndex)) throw new Error('Cannot draw a blind shot now');
     const inn = this.current;
+    if (this.pendingBatting) throw new Error('The batting player must finish choosing their cards first');
     const shot = inn.battingPiles ? inn.battingPiles[pileIndex].deck.draw() : inn.battingDeck.draw();
     return this.resolveBall(shot, true, null);
   }
 
-  resolveBall(shot, shotBlind, replacement) {
+  /** Draws a fielding card (for a "chance"). */
+  drawFielding() {
+    if (!this.fieldingDeck) throw new Error('This ruleset has no fielding pack');
+    const card = this.fieldingDeck.draw();
+    this.fieldingDeck.discard(card);
+    return card;
+  }
+
+  resolveBall(shot, shotBlind, refillPile) {
     const inn = this.current;
     const delivery = this.pendingDelivery;
     const bowler = this.currentBowler;
@@ -494,12 +549,13 @@ export class Game {
       rng: this.rng,
       innings: inn,
       game: this,
+      field: () => this.drawFielding(),
     });
     const outcome = {
       runs: raw.runs || 0,
       wicket: !!raw.wicket,
       extra: raw.extra || null, // e.g. 'wide' or 'no-ball': not a legal ball
-      winner: raw.winner || null, // 'bowler' | 'batter' | null, for display
+      winner: raw.winner || null, // 'bowler' | 'batter' | 'fielder' | null: whose card goes in the over row
       text: raw.text || '',
     };
 
@@ -521,6 +577,8 @@ export class Game {
       bowler: bowler ? bowler.name : null,
       delivery,
       shot,
+      fielding: raw.fielding || null,
+      batter: this.batterAt(inn).number - (outcome.wicket ? 1 : 0), // who faced the ball
       deliveryBlind: this.pendingDeliveryBlind,
       shotBlind,
       outcome,
@@ -535,8 +593,8 @@ export class Game {
     // Batting cards
     if (inn.battingPiles) {
       inn.battingPiles.find((p) => p.id === shot.pile).deck.discard(shot);
-      if (replacement) inn.batterHand.push(replacement);
-      sortByPile(inn);
+      // No hand to sort out once the side is all out.
+      if (inn.wickets < this.options.wickets) this.settleBatterHand(inn, shotBlind ? null : shot.pile, refillPile);
     } else {
       inn.battingDeck.discard(shot);
       if (!shotBlind) {

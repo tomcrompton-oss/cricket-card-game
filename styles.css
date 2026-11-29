@@ -314,3 +314,16 @@ button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; 
 
 .notice { background: var(--notice-bg); border: 1px solid var(--notice-border); border-radius: 8px; padding: 0.5rem 0.75rem; font-weight: 600; }
 .other-score { font-size: 1rem; font-weight: 600; text-align: right; }
+
+/* Shot cards: the "if beaten" result next to the score */
+.card-bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 0.3rem; }
+.card-bottom .card-score { margin-top: 0; }
+.lose { display: flex; flex-direction: column; align-items: flex-end; gap: 0.1rem; }
+.lose small { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.corner.chance { background: var(--notice-bg); color: var(--ink); border: 1px dashed var(--notice-border); }
+.card.fielding { border-color: var(--muted); border-style: dashed; }
+.card.fielding .kind { color: var(--muted); }
+.mini-card.fielding { border-style: dashed; }
+.batter-tag { font-weight: 600; color: var(--muted); margin-top: -0.4rem; }
+.choice { border-top: 1px solid var(--rule); margin-top: 0.75rem; padding-top: 0.5rem; }
+.table-scroll { overflow-x: auto; }

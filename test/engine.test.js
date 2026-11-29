@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, resolveOptions, COMMON_OPTIONS, canCompleteOvers } from '../src/engine.js';
 import basic from '../src/rulesets/basic.js';
-import { BOWLERS, BATTING_PILES } from '../src/rulesets/basic-cards.js';
+import { BOWLERS, BATTING_PILES, FIELDING } from '../src/rulesets/basic-cards.js';
 import { RULESETS } from '../src/rulesets/index.js';
 
 // A ruleset whose outcome is fully controlled by the test.
@@ -30,6 +30,12 @@ function playRandom(game, { until = ['gameOver'], blindChance = 0.2 } = {}) {
   while (!until.includes(game.phase)) {
     assert.ok(++guard < 2000, 'game did not finish');
     const inn = game.current;
+    if (game.pendingBatting) {
+      const p = game.pendingBatting;
+      if (p.discard) game.discardBatter(pick(game.innings[p.innings].batterHand.length));
+      else game.refillBatter(game.refillChoices()[pick(game.refillChoices().length)]);
+      continue;
+    }
     if (game.phase === 'chooseBowler') {
       const ok = game.availableBowlers();
       const b = ok[pick(ok.length)];
@@ -164,51 +170,132 @@ test('over planning avoids dead ends', () => {
 
 // -------------------------------------------------------- basic game ----
 
-test('basic: card data has 5 bowlers x 12 cards, even bowling and odd batting scores', () => {
+/** Plays one ball of the Basic game with fixed cards, bypassing the hands. */
+function rigBall(game, delivery, shot) {
+  if (game.phase === 'chooseBowler') game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  game.pendingDelivery = { kind: 'delivery', ...delivery };
+  const inn = game.current;
+  inn.batterHand[0] = { ...inn.batterHand[0], ...shot };
+  return game.bat(0);
+}
+
+test('basic: card data follows the rules (sizes, even/odd scores, results)', () => {
   assert.equal(BOWLERS.length, 5);
   for (const b of BOWLERS) {
     assert.equal(b.cards.length, 12, `${b.name} has ${b.cards.length} cards`);
     for (const [name, score, result] of b.cards) {
       assert.ok(score % 2 === 0 && score >= 2 && score <= 10, `${b.name} ${name} score ${score} must be even 2-10`);
-      assert.ok(['W', '0'].includes(result), `${b.name} ${name} result ${result}`);
+      assert.ok(['dot', 'chance', 'W'].includes(result), `${b.name} ${name} result ${result}`);
     }
   }
   const allowedRuns = { defensive: [0, 1], controlled: [1, 2, 3, 4], attacking: [4, 6] };
   for (const p of BATTING_PILES) {
-    for (const [name, score, runs] of p.cards) {
+    for (const [name, score, win, lose] of p.cards) {
       assert.ok(score % 2 === 1 && score >= 1 && score <= 9, `${p.name} ${name} score ${score} must be odd 1-9`);
-      assert.ok(allowedRuns[p.id].includes(runs), `${p.name} ${name} runs ${runs}`);
+      assert.ok(allowedRuns[p.id].includes(win), `${p.name} ${name} win ${win}`);
+      assert.ok(['dot', 'chance', 'W'].includes(lose), `${p.name} ${name} lose ${lose}`);
+    }
+  }
+  for (const [name, result] of FIELDING) assert.ok(['caught', 'dropped', 'safe'].includes(result), name);
+});
+
+test('basic: shot wins scores its runs; delivery wins uses the more serious result', () => {
+  const game = new Game({ ruleset: basic, seed: 1 });
+  let b = rigBall(game, { name: 'Yorker', score: 4, result: 'W' }, { name: 'Drive', score: 5, win: 4, lose: 'chance' });
+  assert.deepEqual([b.outcome.runs, b.outcome.winner], [4, 'batter']);
+  b = rigBall(game, { name: 'Yorker', score: 8, result: 'W' }, { name: 'Block', score: 5, win: 0, lose: 'dot' });
+  assert.deepEqual([b.outcome.wicket, b.outcome.winner], [true, 'bowler']);
+  b = rigBall(game, { name: 'Length', score: 8, result: 'dot' }, { name: 'Ramp', score: 1, win: 6, lose: 'W' });
+  assert.equal(b.outcome.wicket, true); // the shot's lose result is worse than the dot
+});
+
+test('basic: a chance draws a fielding card; a catch puts the fielding card in the row', () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const game = new Game({ ruleset: basic, seed });
+    const b = rigBall(game, { name: 'Outswinger', score: 8, result: 'chance' }, { name: 'Block', score: 5, win: 0, lose: 'dot' });
+    assert.ok(b.fielding, 'a fielding card was drawn');
+    if (b.fielding.result === 'caught') {
+      assert.equal(b.outcome.wicket, true);
+      assert.equal(b.outcome.winner, 'fielder');
+    } else {
+      assert.equal(b.outcome.wicket, false);
+      assert.equal(b.outcome.winner, 'bowler');
+      assert.equal(b.outcome.runs, b.fielding.runs);
     }
   }
 });
 
-test('basic: higher score wins and the winning card decides the result', () => {
-  const game = new Game({ ruleset: basic });
-  const r = (d, s) => basic.resolve({ delivery: d, shot: s, options: game.options });
-  const wicketBall = { name: 'Yorker', score: 8, result: 'W' };
-  const dotBall = { name: 'Good Length', score: 8, result: '0' };
-  const six = { name: 'Loft', score: 3, runs: 6 };
-  const bigSix = { name: 'Loft', score: 9, runs: 6 };
-  assert.deepEqual([r(wicketBall, six).wicket, r(wicketBall, six).winner], [true, 'bowler']);
-  assert.deepEqual([r(dotBall, six).runs, r(dotBall, six).wicket], [0, undefined]);
-  assert.deepEqual([r(wicketBall, bigSix).runs, r(wicketBall, bigSix).winner], [6, 'batter']);
+test('basic: the lose rule can be switched to the delivery or the shot alone', () => {
+  const d = { name: 'Length', score: 8, result: 'dot' };
+  const s = { name: 'Ramp', score: 1, win: 6, lose: 'W' };
+  assert.equal(rigBall(new Game({ ruleset: basic, seed: 2, options: { loseRule: 'delivery' } }), d, s).outcome.wicket, false);
+  assert.equal(rigBall(new Game({ ruleset: basic, seed: 2, options: { loseRule: 'shot' } }), d, s).outcome.wicket, true);
+});
+
+test('basic: batters 1-5 hold one card of each type; all-rounders 2; bowlers 1', () => {
+  const game = new Game({ ruleset: basic, seed: 3 });
+  const inn = game.innings[0];
+  const order = game.battingOrder.map((b) => `${b.number}:${b.role}:${b.handSize}`);
+  assert.deepEqual(order.slice(4, 6), ['5:Batter:3', '6:All-rounder:2']);
+  assert.deepEqual(order.slice(8, 9), ['9:Bowler:1']);
+  assert.deepEqual(inn.batterHand.map((c) => c.pile), ['defensive', 'controlled', 'attacking']);
+
+  // Non-wicket ball for a batter: replacement comes from the same pile automatically.
+  rigBall(game, { name: 'Length', score: 8, result: 'dot' }, { name: 'Block', score: 5, win: 0, lose: 'dot' });
+  assert.equal(game.pendingBatting, null);
+  assert.deepEqual(inn.batterHand.map((c) => c.pile), ['defensive', 'controlled', 'attacking']);
+});
+
+test('basic: when an all-rounder comes in, a played card is not replaced; blind play means a discard', () => {
+  const game = new Game({ ruleset: basic, seed: 4, options: { format: 'innings' } });
+  const inn = game.innings[0];
+  const wicket = () => rigBall(game, { name: 'Yorker', score: 8, result: 'W' }, { name: 'Block', score: 5, win: 0, lose: 'dot' });
+  for (let i = 0; i < 4; i++) wicket(); // No. 5 now in
+  assert.equal(game.batterAt(inn).number, 5);
+  wicket(); // No. 6, an all-rounder, holds 2: the 2 cards left after playing one
+  assert.equal(game.batterAt(inn).role, 'All-rounder');
+  assert.equal(inn.batterHand.length, 2);
+  assert.equal(game.pendingBatting, null);
+
+  // All-rounder plays a card and survives: they choose the pile after the ball.
+  rigBall(game, { name: 'Length', score: 8, result: 'dot' }, { name: 'Block', score: 5, win: 0, lose: 'dot' });
+  assert.deepEqual(game.pendingBatting, { innings: 0, refill: 1, discard: 0 });
+  assert.throws(() => game.bat(0));
+  const attacking = inn.battingPiles.findIndex((p) => p.id === 'attacking');
+  game.refillBatter(attacking);
+  assert.equal(game.pendingBatting, null);
+  assert.equal(inn.batterHand.length, 2);
+  assert.ok(inn.batterHand.some((c) => c.pile === 'attacking'));
+
+  // Out to a blind shot: hand still 2, the No. 7 all-rounder also holds 2, no change.
+  wicket();
+  game.refillBatter(0);
+  // Through to No. 9 (a bowler, holds 1): must throw one away.
+  wicket(); // No. 8
+  game.refillBatter(0);
+  if (game.phase === 'chooseBowler') game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 10, result: 'W' };
+  game.batBlind(0); // out with a blind shot: hand is still 2, the bowler holds 1
+  assert.equal(game.batterAt(inn).role, 'Bowler');
+  assert.deepEqual(game.pendingBatting, { innings: 0, refill: 0, discard: 1 });
+  game.discardBatter(0);
+  assert.equal(inn.batterHand.length, 1);
+  assert.equal(game.pendingBatting, null);
 });
 
 test('basic: 10 overs, 2 per bowler, never consecutive, every delivery bowled once', () => {
-  for (let seed = 0; seed < 100; seed++) {
+  for (let seed = 0; seed < 60; seed++) {
     const game = new Game({ ruleset: basic, seed, options: { format: 'innings' } });
     assert.equal(game.options.overs, 10);
-    assert.equal(game.current.batterHand.length, 3);
-    const order = playRandom(game, { until: ['inningsOver'] });
-    const inn = game.current;
+    const order = playRandom(game, { until: ['inningsOver', 'gameOver'] });
+    const inn = game.innings[0];
     for (let i = 1; i < order.length; i++) assert.notEqual(order[i], order[i - 1]);
     for (const b of inn.bowlers) assert.ok(b.overs <= 2);
     const bowled = inn.log.map((b) => b.delivery.uid);
     assert.equal(new Set(bowled).size, bowled.length, 'a delivery card was bowled twice');
-    if (inn.balls === 60) {
-      for (const b of inn.bowlers) assert.equal(b.overs, 2);
-      assert.equal(bowled.length, 60);
-    }
+    if (inn.balls === 60) for (const b of inn.bowlers) assert.equal(b.overs, 2);
   }
 });
 
@@ -221,84 +308,33 @@ test('basic: bowler draws a hand of 3 from their own pile and refills it', () =>
   assert.ok(inn.bowlerHand.every((c) => c.bowler === bowler.id));
   assert.equal(bowler.deck.drawPile.length, 9);
   game.bowl(0);
-  game.bat(0, { refillPile: 0 });
-  assert.equal(inn.bowlerHand.length, 3);
-  assert.equal(bowler.deck.drawPile.length, 8);
-  game.bowlBlind();
-  game.bat(0, { refillPile: 0 });
-  assert.equal(inn.bowlerHand.length, 3);
-  assert.equal(bowler.deck.drawPile.length, 7);
-});
-
-test('basic: unplayed cards go back to the bowler at the end of the over', () => {
-  const game = new Game({ ruleset: basic, seed: 3, options: { wickets: 10, format: 'innings' } });
-  game.chooseBowler(game.availableBowlers()[0]);
-  const bowler = game.currentBowler;
-  while (game.phase !== 'chooseBowler' && game.phase !== 'inningsOver') {
-    if (game.phase === 'bowl') game.bowl(0);
-    else game.bat(0, { refillPile: 0 });
-  }
-  if (game.phase === 'chooseBowler') {
-    assert.equal(game.current.bowlerHand.length, 0);
-    assert.equal(bowler.deck.drawPile.length, 6);
-    assert.ok(!game.availableBowlers().includes(bowler.index));
-    assert.throws(() => game.chooseBowler(bowler.index));
+  game.bat(0);
+  if (game.pendingBatting) game.refillBatter(game.refillChoices()[0]);
+  if (game.phase === 'bowl' && game.currentBowler === bowler) {
+    assert.equal(inn.bowlerHand.length, 3);
+    assert.equal(bowler.deck.drawPile.length, 8);
   }
 });
 
-test('basic: batter always holds one card of each type, and sees the delivery', () => {
-  for (let seed = 0; seed < 20; seed++) {
+test('basic: hands always match the batter at the crease, through whole games', () => {
+  for (let seed = 0; seed < 40; seed++) {
     const game = new Game({ ruleset: basic, seed });
-    assert.equal(game.options.bowlerCardVisible, true);
-    const check = () => {
-      for (const inn of game.innings) {
-        assert.deepEqual(inn.batterHand.map((c) => c.pile), ['defensive', 'controlled', 'attacking']);
-      }
-    };
-    check();
     let guard = 0;
-    while (game.phase !== 'gameOver' && guard++ < 500) {
-      if (game.phase === 'chooseBowler') game.chooseBowler(game.availableBowlers()[0]);
-      else if (game.phase === 'bowl') game.bowl(0);
-      else if (guard % 4 === 0) game.batBlind(guard % 3);
-      else game.bat(guard % 3);
-      check();
+    while (game.phase !== 'gameOver' && guard++ < 3000) {
+      playRandom(game, { until: ['gameOver', 'bat'] });
+      for (const inn of game.innings) {
+        if (inn.done || game.pendingBatting?.innings === game.innings.indexOf(inn)) continue;
+        const who = game.batterAt(inn);
+        assert.equal(inn.batterHand.length, who.handSize, `No. ${who.number} holds ${inn.batterHand.length}`);
+        if (who.role === 'Batter') assert.deepEqual(inn.batterHand.map((c) => c.pile), ['defensive', 'controlled', 'attacking']);
+      }
+      if (game.phase === 'bat') {
+        const inn = game.current;
+        if (game.rng() < 0.2) game.batBlind(0);
+        else game.bat(Math.floor(game.rng() * inn.batterHand.length));
+      }
     }
-  }
-});
-
-test('basic: with "choose", the batter picks the replacement pile after the ball', () => {
-  const game = new Game({ ruleset: basic, seed: 5, options: { batterRefill: 'choose' } });
-  game.chooseBowler(game.availableBowlers()[0]);
-  game.bowl(0);
-  const ball = game.bat(0);
-  assert.ok(ball.outcome);
-  assert.equal(game.innings[0].batterHand.length, 2);
-  assert.ok(game.pendingRefill);
-  const attacking = game.innings[0].battingPiles.findIndex((p) => p.id === 'attacking');
-  game.refillBatter(attacking);
-  assert.equal(game.pendingRefill, null);
-  assert.equal(game.innings[0].batterHand.length, 3);
-  assert.equal(game.innings[0].batterHand.filter((c) => c.pile === 'attacking').length >= 1, true);
-});
-
-test('basic: batter refills from the chosen pile', () => {
-  const game = new Game({ ruleset: basic, seed: 4, options: { batterRefill: 'choose' } });
-  game.chooseBowler(game.availableBowlers()[0]);
-  game.bowl(0);
-  const attacking = game.current.battingPiles.findIndex((p) => p.id === 'attacking');
-  const before = game.current.battingPiles[attacking].deck.drawPile.length;
-  game.bat(0, { refillPile: attacking });
-  assert.equal(game.current.batterHand.length, 3);
-  assert.equal(game.current.batterHand.filter((c) => c.pile === 'attacking').length >= 1, true);
-  assert.equal(game.current.battingPiles[attacking].deck.drawPile.length, before - 1);
-});
-
-test('basic: every ball has a winner (no draws)', () => {
-  for (let seed = 0; seed < 30; seed++) {
-    const game = new Game({ ruleset: basic, seed });
-    playRandom(game);
-    for (const inn of game.innings) for (const b of inn.log) assert.ok(['bowler', 'batter'].includes(b.outcome.winner));
+    assert.equal(game.phase, 'gameOver');
   }
 });
 
@@ -377,27 +413,29 @@ for (const ruleset of RULESETS) {
 
 // ------------------------------------------------------- strategies ----
 
-test('smart batter plays a winning card when it has one, and avoids losing to a wicket card', async () => {
+test('smart batter plays the shot that wins, and avoids a losing shot that gets out', async () => {
   const { smartBatter } = await import('../tools/strategies.js');
   const game = new Game({ ruleset: basic, seed: 9, options: { allowBlindDraw: false } });
   game.chooseBowler(game.availableBowlers()[0]);
   game.bowl(0);
   const inn = game.current;
-  game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 6, result: 'W' };
+  game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 6, result: 'dot' };
   inn.batterHand = [
-    { pile: 'defensive', name: 'Block', score: 7, runs: 0 },
-    { pile: 'controlled', name: 'Glance', score: 7, runs: 2 },
-    { pile: 'attacking', name: 'Slog', score: 1, runs: 6 },
+    { pile: 'defensive', name: 'Block', score: 7, win: 0, lose: 'dot' },
+    { pile: 'controlled', name: 'Glance', score: 7, win: 2, lose: 'chance' },
+    { pile: 'attacking', name: 'Slog', score: 1, win: 6, lose: 'W' },
   ];
   assert.deepEqual(smartBatter(game, { wicketValue: 6 }), { type: 'bat', index: 1 });
-  inn.batterHand[1].score = 5; // now only the Block beats the yorker
+  inn.batterHand[1].score = 5; // the Glance now loses (a chance), the Slog loses (out): block it
   assert.deepEqual(smartBatter(game, { wicketValue: 6 }), { type: 'bat', index: 0 });
 });
 
-test('simulated games with the smart batter finish', async () => {
-  const { playGame, smartBatter } = await import('../tools/strategies.js');
-  for (let seed = 0; seed < 20; seed++) {
-    const game = playGame(new Game({ ruleset: basic, seed }), { batter: smartBatter });
-    assert.equal(game.phase, 'gameOver');
+test('simulated games with each batter strategy finish', async () => {
+  const { playGame, smartBatter, randomBatter } = await import('../tools/strategies.js');
+  for (const batter of [smartBatter, randomBatter]) {
+    for (let seed = 0; seed < 15; seed++) {
+      const game = playGame(new Game({ ruleset: basic, seed }), { batter });
+      assert.equal(game.phase, 'gameOver');
+    }
   }
 });

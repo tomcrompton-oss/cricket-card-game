@@ -34,25 +34,32 @@ bookmark or share a link to a particular rules variant.
 ### Basic game
 
 - 10 overs a side, and **the sides swap batting and bowling after every over**
-  (set "Match format" to "One innings each" for a traditional match). Five bowlers, each with its own colour and 12 delivery
-  cards: Pace, Swing, Seam, Off Spinner, Leg Spinner. That's 2 overs per bowler.
+  (set "Match format" to "One innings each" for a traditional match). Five
+  bowlers, each with its own colour and 12 delivery cards: Pace, Swing, Seam,
+  Off Spinner, Leg Spinner. That's 2 overs per bowler.
 - Each over, the bowling player picks a bowler (never the same bowler two overs
   in a row) and draws 3 cards from that bowler's pile. Each ball they play a
   card from their hand, or the top card of the pile without looking.
-- The batter holds one card from each of three piles: **Defensive** (Dot or 1),
-  **Controlled** (1–4) and **Attacking** (4 or 6). They **see the delivery** and then
-  play a card from their hand, or the top card of any pile without looking.
-  After playing from their hand they draw a replacement from the same pile.
-- Every card has a **score out of 10** and a **result in the top-right corner**.
-  The higher score wins and the winning card's result happens: W or Dot for a
-  delivery, runs for a shot. Bowling scores are even and batting scores odd, so
-  there are no draws.
+- The batter **sees the delivery**, then plays a shot from their hand or the top
+  card of the Defensive, Controlled or Attacking pile without looking.
+- Every card has a **score out of 10**; the higher score wins. Bowling scores are
+  even and batting scores odd, so there are no draws.
+  - **Bowling cards** have one result, used if the delivery wins: Dot, Chance or W.
+  - **Batting cards** have two: runs if the shot wins (Defensive Dot or 1,
+    Controlled 1-4, Attacking 4 or 6), and Dot, Chance or W if it loses. When the
+    delivery wins, the more serious of the two results happens (a setting).
+  - **Chance:** draw a card from the **fielding pack**: caught (out, and the
+    fielding card goes in the over row), dropped (dot ball) or lands safe (1 or 2 runs).
+- **Batting order:** batters (No. 1-5) hold 3 cards, one of each type, and
+  replace each card from the same pile. All-rounders (No. 6-8) hold 2 and
+  bowlers (No. 9-11) hold 1; they choose which pile to draw from after each
+  ball, and throw cards away when a new batter holds fewer.
 - The winning card is laid in the over's row. Six cards make an over and read
   like a scorecard line. The scorecard panel keeps every over.
 
-The card list is placeholder data in
+The card lists (deliveries, shots and the fielding pack) are placeholder data in
 [`src/rulesets/basic-cards.js`](src/rulesets/basic-cards.js). Edit names, scores
-and results there. Special rules for individual deliveries are still to be decided.
+and results there. Ideas for later are collected in [docs/IDEAS.md](docs/IDEAS.md).
 
 See [docs/RULESETS.md](docs/RULESETS.md) for how to add or change a ruleset.
 

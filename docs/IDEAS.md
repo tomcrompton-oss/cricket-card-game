@@ -1,0 +1,79 @@
+# Ideas for later
+
+Suggestions collected while designing the game. Nothing here is built yet
+unless noted.
+
+## Making Defensive and Controlled shots worth playing
+
+Problem: when the bowler's card wins, the result is the same whatever shot was
+played, and once the batter sees the delivery an Attacking shot carries no
+hidden risk.
+
+- **Losing depends on the shot.** Attacking shots beaten by 3+ are caught even
+  off a Dot delivery; Defensive shots only get out to W cards; Controlled in
+  between. *(Partly built: batting cards now have a win and a lose result.)*
+- **Defensive shots survive W cards** if beaten by only 1 (play and miss).
+- **An "if beaten" corner on each shot card.** *(Built as the lose result.)*
+- **Getting your eye in.** Each surviving Defensive/Controlled shot gives +1
+  (max +3) to Attacking shots; a wicket resets it.
+- **Pressure.** Two dots in a row give the bowler +1; any run clears it.
+- **Supply.** Smaller Attacking pile, or a limit of 2 Attacking shots per over.
+
+## Shot v delivery matchups (all information on the cards)
+
+- **Length (and later line) on deliveries:** Full / Good / Short (and Wide /
+  Off / Straight). Shots carry +2 / +1 / -1 / -2 against zones, capped at 2.
+  Hook/Pull +2 v Short, -2 v Full; Drive +2 v Full, -1 v Short; Cut +2 v
+  Short-Wide; Leave = safe dot v Wide, out if it loses v Straight.
+- **Pace / spin tags:** Sweep and stepping down the pitch +1 v spin; Hook and
+  Ramp +1 v pace; leaving safer v swing.
+- **Delivery traits:** Swing -1 to Drives; Turn -1 to Cuts; Bounce -1 to
+  Defensive.
+- **Conditions card per match:** green pitch (+1 Seam), dusty (+1 spin, rising
+  each over), overcast (+1 Swing), flat (+1 batting).
+- **Bowler sees the batter's hand**, so they can aim at its gaps.
+
+Suggested first step: length only (Full / Good / Short, shots +-1 or +-2) plus
+pace/spin tags.
+
+## Special cards
+
+Bowling:
+- **Deceptive deliveries** (Slower Ball, Googly, Carrom Ball): played showing a
+  fake face, turned over after the shot, e.g. "Disguised: may be Good Length 6
+  or Googly 8".
+- **Set-ups:** Yorker +2 after a Bouncer; Outswinger +2 after an Inswinger.
+- **Phase specialists:** pace/swing +1 in overs 1-2, spin +1 from over 5,
+  death bowler's Yorker +2 in the last 2 overs.
+- **Risky deliveries:** high score, but losing means a no-ball (1 run, ball
+  re-bowled, next ball a free hit).
+- **Tiring:** -1 in a bowler's second over unless their first cost under 4
+  ("in rhythm").
+
+Batting:
+- **Step down the pitch** (v spin): delivery one step fuller (+2); losing means
+  stumped even against a Dot card.
+- **Switch hit / reverse sweep:** flips the delivery's line, at -1.
+- **Quick single:** always 1 if it wins, can rescue a dot ball; losing by 4+ is
+  a run out.
+- **Power play:** overs 1-2, Attacking +1.
+
+Either side:
+- **One review per innings (DRS):** challenge a wicket by drawing the top card
+  of your pile; if it beats the bowler's card, not out.
+- **Batting order cards** with star players and tail-enders.
+  *(Partly built: batters 1-5, all-rounders 6-8, bowlers 9-11 with different
+  hand sizes.)*
+
+## Simulation
+
+- Build a **smart bowler** before balancing: with a random bowler the smart
+  batter's scores overstate a real batter's advantage.
+- Unseen draws were played on ~57% of balls by the smart batter when it could
+  see the delivery; consider giving them a cost.
+
+## Suggested order
+
+1. Shot "if beaten" results plus getting your eye in.
+2. Length on deliveries with +-2 shot bonuses, plus pace/spin tags.
+3. Batting order cards and deceptive deliveries.

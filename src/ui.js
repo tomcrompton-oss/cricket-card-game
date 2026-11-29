@@ -135,7 +135,9 @@ function scoreboard() {
   const batter = game.players[inn.battingPlayer];
   const bowler = game.players[inn.bowlingPlayer];
   const cb = inn.currentBowler != null ? inn.bowlers[inn.currentBowler] : null;
-  let sub = `${batter} batting · ${bowler} bowling${cb ? ` (${cb.name})` : ''} · ${oversText(inn.balls)} / ${game.options.overs} overs`;
+  const who = game.batterAt(inn);
+  const at = !inn.done && who.role ? ` (No. ${who.number}, ${who.role})` : '';
+  let sub = `${batter} batting${at} · ${bowler} bowling${cb ? ` (${cb.name})` : ''} · ${oversText(inn.balls)} / ${game.options.overs} overs`;
   if (other && other.done && game.phase !== 'gameOver') {
     const need = other.runs + 1 - inn.runs;
     const ballsLeft = game.options.overs * 6 - inn.balls;
@@ -176,6 +178,7 @@ function resultLabel(outcome) {
 function cornerClass(label) {
   if (label === 'W') return 'w';
   if (label === 'Dot') return 'dot';
+  if (label === 'Chance') return 'chance';
   if (label === '4') return 'b4';
   if (label === '6') return 'b6';
   return 'runs';
@@ -184,8 +187,7 @@ function cornerClass(label) {
 /** The card that won the ball, laid in the over row. Falls back to a plain result slot. */
 function rowSlot(ball) {
   const label = resultLabel(ball.outcome);
-  const winner =
-    ball.outcome.winner === 'batter' ? ball.shot : ball.outcome.winner === 'bowler' ? ball.delivery : null;
+  const winner = { batter: ball.shot, bowler: ball.delivery, fielder: ball.fielding }[ball.outcome.winner] || null;
   if (!winner) {
     return `<div class="mini-card plain" title="${esc(ball.outcome.text)}">
       <span class="corner ${cornerClass(label)}">${esc(label)}</span></div>`;
@@ -255,7 +257,7 @@ function scorecardPanel() {
 }
 
 function card(c, { button = false, index = -1, attrs = '', extraClass = '' } = {}) {
-  let kind = c.kind === 'delivery' ? 'Delivery' : 'Shot';
+  let kind = { delivery: 'Delivery', shot: 'Shot', fielding: 'Fielding' }[c.kind] || '';
   if (c.kind === 'delivery' && c.bowler) kind = game.current.bowlers?.find((b) => b.id === c.bowler)?.name || kind;
   if (c.kind === 'shot' && c.pile) kind = game.current.battingPiles?.find((p) => p.id === c.pile)?.name || kind;
   const style = c.color ? ` style="--card-color:${esc(c.color)}"` : '';
@@ -263,8 +265,11 @@ function card(c, { button = false, index = -1, attrs = '', extraClass = '' } = {
   const corner = c.corner ? `<span class="corner ${cornerClass(c.corner)}">${esc(c.corner)}</span>` : '';
   const text = c.text && c.text !== kind ? `<span class="text">${esc(c.text)}</span>` : '';
   const score = c.score != null ? `<span class="card-score">${esc(c.score)}<small>/10</small></span>` : '';
+  const lose = c.cornerLose
+    ? `<span class="lose"><small>if beaten</small><span class="corner ${cornerClass(c.cornerLose)}">${esc(c.cornerLose)}</span></span>`
+    : '';
   const inner = `<span class="card-top"><span class="kind">${esc(kind)}</span>${corner}</span>
-    <span class="name">${esc(c.name)}</span>${text}${score}`;
+    <span class="name">${esc(c.name)}</span>${text}<span class="card-bottom">${score}${lose}</span>`;
   return button
     ? `<button class="${cls}" ${index >= 0 ? `data-card="${index}"` : ''} ${attrs}${style}>${inner}</button>`
     : `<div class="${cls}"${style}>${inner}</div>`;
@@ -312,26 +317,21 @@ function playArea() {
     return `
       <h2>Ball ${esc(b.over)}</h2>
       <div class="reveal">
-        <div class="reveal-slot">${card(b.delivery, { extraClass: w === 'batter' ? 'lost' : w === 'bowler' ? 'won' : '' })}${tag(b.deliveryBlind)}</div>
+        <div class="reveal-slot">${card(b.delivery, { extraClass: w === 'bowler' ? 'won' : 'lost' })}${tag(b.deliveryBlind)}</div>
         <span class="vs">vs</span>
-        <div class="reveal-slot">${card(b.shot, { extraClass: w === 'bowler' ? 'lost' : w === 'batter' ? 'won' : '' })}${tag(b.shotBlind)}</div>
+        <div class="reveal-slot">${card(b.shot, { extraClass: w === 'batter' ? 'won' : 'lost' })}${tag(b.shotBlind)}</div>
+        ${
+          b.fielding
+            ? `<span class="vs">chance</span>
+               <div class="reveal-slot">${card(b.fielding, { extraClass: w === 'fielder' ? 'won' : '' })}<span class="blind-tag">fielding card</span></div>`
+            : ''
+        }
       </div>
       <p class="outcome ${b.outcome.wicket ? 'w' : ''}">${esc(b.outcome.text)}</p>
       ${endNotice(b)}
       ${
-        game.pendingRefill
-          ? `<p><b>${esc(game.players[game.innings[game.pendingRefill.innings].battingPlayer])}</b>, which pile do you want your replacement card from?</p>
-             <div class="hand piles">${game.innings[game.pendingRefill.innings].battingPiles
-               .map((p) =>
-                 facedown({
-                   color: p.color,
-                   label: p.name,
-                   sub: p.deck.size ? `Draw from here · ${p.deck.size}` : 'Empty',
-                   attrs: `data-refill="${p.index}"`,
-                   disabled: !game.refillChoices().includes(p.index),
-                 }),
-               )
-               .join('')}</div>`
+        game.pendingBatting
+          ? battingChoice()
           : `<div class="actions"><button data-action="continue">${next}</button></div>`
       }`;
   }
@@ -441,6 +441,10 @@ function playArea() {
 
   return `
     <h2>${esc(game.batterName)}, choose a shot</h2>
+    ${(() => {
+      const who = game.batterAt(inn);
+      return who.role ? `<p class="batter-tag">No. ${who.number} · ${esc(who.role)} · holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}</p>` : '';
+    })()}
     <div class="reveal">${delivery}<span class="muted">${cb ? `${esc(cb.name)} is bowling. ` : ''}${
       !game.options.bowlerCardVisible
         ? 'The delivery is face down.'
@@ -455,12 +459,41 @@ function playArea() {
     ${pileButtons ? `<div class="hand piles">${pileButtons}</div>` : ''}`;
 }
 
+/** After a ball: the batting player draws a card from a pile they choose, or throws cards away. */
+function battingChoice() {
+  const p = game.pendingBatting;
+  const inn = game.innings[p.innings];
+  const who = game.batterAt(inn);
+  const name = esc(game.players[inn.battingPlayer]);
+  const holds = `No. ${who.number}${who.role ? ` (${esc(who.role)})` : ''} holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}`;
+  if (p.discard) {
+    return `<div class="choice"><p><b>${name}</b>: ${holds}. Choose ${p.discard === 1 ? 'a card' : `${p.discard} cards`} to throw away.</p>
+      <div class="hand">${inn.batterHand.map((c, i) => card(c, { button: true, attrs: `data-discard="${i}"` })).join('')}</div></div>`;
+  }
+  return `<div class="choice"><p><b>${name}</b>: ${holds}. Which pile do you want your next card from?</p>
+    <div class="hand piles">${inn.battingPiles
+      .map((pile) =>
+        facedown({
+          color: pile.color,
+          label: pile.name,
+          sub: pile.deck.size ? `Draw from here · ${pile.deck.size}` : 'Empty',
+          attrs: `data-refill="${pile.index}"`,
+          disabled: !game.refillChoices().includes(pile.index),
+        }),
+      )
+      .join('')}</div></div>`;
+}
+
 /** Explains innings ends and side swaps after a ball. */
 function endNotice(ball) {
   const inn = game.innings[ball.innings];
   const name = game.players[inn.battingPlayer];
   const notes = [];
   const justFinished = inn.done && inn.log[inn.log.length - 1] === ball;
+  if (ball.outcome.wicket && !inn.done) {
+    const who = game.batterAt(inn);
+    if (who.role) notes.push(`New batter: No. ${who.number}, ${who.role}, holds ${who.handSize} card${who.handSize === 1 ? '' : 's'}.`);
+  }
   if (justFinished) {
     const how = inn.chased ? 'reach their target' : inn.wickets >= game.options.wickets ? 'are all out' : 'have used all their overs';
     notes.push(`${name} ${how}: ${inn.runs}/${inn.wickets}.`);
@@ -514,8 +547,10 @@ app.addEventListener('click', (e) => {
       game.bat(index);
       afterBat();
     }
-  } else if (d.refill != null && game.pendingRefill) {
+  } else if (d.refill != null && game.pendingBatting) {
     game.refillBatter(Number(d.refill));
+  } else if (d.discard != null && game.pendingBatting) {
+    game.discardBatter(Number(d.discard));
   } else {
     switch (d.action) {
       case 'bowl-blind':
