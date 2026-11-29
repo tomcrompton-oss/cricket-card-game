@@ -39,10 +39,10 @@ bookmark or share a link to a particular rules variant.
 - Each over, the bowling player picks a bowler (never the same bowler two overs
   in a row) and draws 3 cards from that bowler's pile. Each ball they play a
   card from their hand, or the top card of the pile without looking.
-- The batter holds 3 cards from three piles: **Defensive** (Dot or 1),
-  **Controlled** (1–4) and **Attacking** (4 or 6). Each ball they play a card from
-  their hand, or the top card of any pile without looking. After playing from
-  their hand they choose which pile to draw a replacement from.
+- The batter holds one card from each of three piles: **Defensive** (Dot or 1),
+  **Controlled** (1–4) and **Attacking** (4 or 6). They **see the delivery** and then
+  play a card from their hand, or the top card of any pile without looking.
+  After playing from their hand they draw a replacement from the same pile.
 - Every card has a **score out of 10** and a **result in the top-right corner**.
   The higher score wins and the winning card's result happens: W or Dot for a
   delivery, runs for a shot. Bowling scores are even and batting scores odd, so
@@ -58,16 +58,18 @@ See [docs/RULESETS.md](docs/RULESETS.md) for how to add or change a ruleset.
 
 ## Balance simulator
 
-Plays thousands of games with random card choices and reports typical scores,
+Plays thousands of computer-vs-computer games and reports typical scores,
 wickets and win rates. It's a quick way to see whether a rules change makes the
-game too high- or low-scoring:
+game too high- or low-scoring. Players can be `random` or, for batting, `smart`:
+the smart batter looks at the delivery and plays whichever card (or unseen pile
+draw) gives the most runs on average, avoiding wickets. See `tools/strategies.js`.
 
 ```bash
 node tools/simulate.js
 ```
 
 ```bash
-node tools/simulate.js basic games=5000 bowlerHandSize=4 blindChance=0.3
+node tools/simulate.js basic batter=smart games=5000 allowBlindDraw=false
 ```
 
 ## Tests

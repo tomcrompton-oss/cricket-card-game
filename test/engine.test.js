@@ -246,15 +246,51 @@ test('basic: unplayed cards go back to the bowler at the end of the over', () =>
   }
 });
 
+test('basic: batter always holds one card of each type, and sees the delivery', () => {
+  for (let seed = 0; seed < 20; seed++) {
+    const game = new Game({ ruleset: basic, seed });
+    assert.equal(game.options.bowlerCardVisible, true);
+    const check = () => {
+      for (const inn of game.innings) {
+        assert.deepEqual(inn.batterHand.map((c) => c.pile), ['defensive', 'controlled', 'attacking']);
+      }
+    };
+    check();
+    let guard = 0;
+    while (game.phase !== 'gameOver' && guard++ < 500) {
+      if (game.phase === 'chooseBowler') game.chooseBowler(game.availableBowlers()[0]);
+      else if (game.phase === 'bowl') game.bowl(0);
+      else if (guard % 4 === 0) game.batBlind(guard % 3);
+      else game.bat(guard % 3);
+      check();
+    }
+  }
+});
+
+test('basic: with "choose", the batter picks the replacement pile after the ball', () => {
+  const game = new Game({ ruleset: basic, seed: 5, options: { batterRefill: 'choose' } });
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  const ball = game.bat(0);
+  assert.ok(ball.outcome);
+  assert.equal(game.innings[0].batterHand.length, 2);
+  assert.ok(game.pendingRefill);
+  const attacking = game.innings[0].battingPiles.findIndex((p) => p.id === 'attacking');
+  game.refillBatter(attacking);
+  assert.equal(game.pendingRefill, null);
+  assert.equal(game.innings[0].batterHand.length, 3);
+  assert.equal(game.innings[0].batterHand.filter((c) => c.pile === 'attacking').length >= 1, true);
+});
+
 test('basic: batter refills from the chosen pile', () => {
-  const game = new Game({ ruleset: basic, seed: 4 });
+  const game = new Game({ ruleset: basic, seed: 4, options: { batterRefill: 'choose' } });
   game.chooseBowler(game.availableBowlers()[0]);
   game.bowl(0);
   const attacking = game.current.battingPiles.findIndex((p) => p.id === 'attacking');
   const before = game.current.battingPiles[attacking].deck.drawPile.length;
   game.bat(0, { refillPile: attacking });
   assert.equal(game.current.batterHand.length, 3);
-  assert.equal(game.current.batterHand[2].pile, 'attacking');
+  assert.equal(game.current.batterHand.filter((c) => c.pile === 'attacking').length >= 1, true);
   assert.equal(game.current.battingPiles[attacking].deck.drawPile.length, before - 1);
 });
 
@@ -338,3 +374,30 @@ for (const ruleset of RULESETS) {
     assert.match(ruleset.rulesHtml(game.options), /\S/);
   });
 }
+
+// ------------------------------------------------------- strategies ----
+
+test('smart batter plays a winning card when it has one, and avoids losing to a wicket card', async () => {
+  const { smartBatter } = await import('../tools/strategies.js');
+  const game = new Game({ ruleset: basic, seed: 9, options: { allowBlindDraw: false } });
+  game.chooseBowler(game.availableBowlers()[0]);
+  game.bowl(0);
+  const inn = game.current;
+  game.pendingDelivery = { kind: 'delivery', name: 'Yorker', score: 6, result: 'W' };
+  inn.batterHand = [
+    { pile: 'defensive', name: 'Block', score: 7, runs: 0 },
+    { pile: 'controlled', name: 'Glance', score: 7, runs: 2 },
+    { pile: 'attacking', name: 'Slog', score: 1, runs: 6 },
+  ];
+  assert.deepEqual(smartBatter(game, { wicketValue: 6 }), { type: 'bat', index: 1 });
+  inn.batterHand[1].score = 5; // now only the Block beats the yorker
+  assert.deepEqual(smartBatter(game, { wicketValue: 6 }), { type: 'bat', index: 0 });
+});
+
+test('simulated games with the smart batter finish', async () => {
+  const { playGame, smartBatter } = await import('../tools/strategies.js');
+  for (let seed = 0; seed < 20; seed++) {
+    const game = playGame(new Game({ ruleset: basic, seed }), { batter: smartBatter });
+    assert.equal(game.phase, 'gameOver');
+  }
+});

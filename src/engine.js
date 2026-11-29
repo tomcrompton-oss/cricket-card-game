@@ -78,9 +78,10 @@ export const PILE_OPTIONS = [
     key: 'batterRefill',
     label: 'After playing from hand, the batter draws a replacement from',
     type: 'select',
-    default: 'choose',
+    default: 'samePile',
     choices: [
-      { value: 'choose', label: 'A pile they choose' },
+      { value: 'samePile', label: 'The same pile (keeps one card of each type with 3 piles)' },
+      { value: 'choose', label: 'A pile they choose, after the ball is played' },
       { value: 'random', label: 'A random pile' },
     ],
   },
@@ -145,6 +146,12 @@ export class Deck {
   }
 }
 
+/** Keeps the batter's hand in pile order (e.g. Defensive, Controlled, Attacking). */
+function sortByPile(inn) {
+  const order = new Map(inn.battingPiles.map((p, i) => [p.id, i]));
+  inn.batterHand.sort((a, b) => order.get(a.pile) - order.get(b.pile));
+}
+
 let nextUid = 1;
 function instantiate(cards, extra = {}) {
   return cards.map((card) => ({ ...card, ...extra, uid: nextUid++ }));
@@ -204,6 +211,7 @@ export class Game {
     this.innings = [];
     this.result = null;
     this.lastBall = null;
+    this.pendingRefill = null;
     this.currentIndex = 0;
     this.startInnings(0);
     if (this.alternate) {
@@ -295,6 +303,7 @@ export class Game {
         const c = inn.battingPiles[i % inn.battingPiles.length].deck.draw();
         if (c) inn.batterHand.push(c);
       }
+      sortByPile(inn);
     } else {
       inn.battingDeck = new Deck(instantiate(ruleset.buildBattingDeck(options, rng)), rng);
       for (let i = 0; i < options.handSize; i++) {
@@ -412,27 +421,56 @@ export class Game {
 
   /**
    * Batter plays the card at `index` in their hand; the ball is resolved.
-   * In piles mode, `refillPile` is the pile index to draw a replacement from
-   * (ignored, i.e. random, when the batterRefill option is 'random').
+   *
+   * Piles mode, by the batterRefill option:
+   *   'samePile' - the replacement comes from the pile of the card played.
+   *   'random'   - from a random pile.
+   *   'choose'   - from `refillPile` if given; otherwise the batter chooses
+   *                after the ball with refillBatter(pileIndex)
+   *                (see pendingRefill).
    */
   bat(index, { refillPile } = {}) {
     if (this.phase !== 'bat') throw new Error(`Cannot bat during phase "${this.phase}"`);
+    if (this.pendingRefill) throw new Error('The batter must draw a replacement card first');
     const inn = this.current;
     const [shot] = inn.batterHand.splice(index, 1);
     if (!shot) throw new Error(`No batting card at index ${index}`);
-    // Draw the replacement now so the pile choice can't depend on the result.
-    let replacement;
+    let replacement = null;
     if (inn.battingPiles) {
-      const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
-      let pile = inn.battingPiles[refillPile];
-      if (this.options.batterRefill === 'random' || !pile || pile.deck.size === 0) {
-        pile = piles.length ? piles[Math.floor(this.rng() * piles.length)] : null;
+      const mode = this.options.batterRefill;
+      let pile = null;
+      if (mode === 'samePile') pile = inn.battingPiles.find((p) => p.id === shot.pile);
+      else if (mode === 'choose' && refillPile != null) pile = inn.battingPiles[refillPile];
+      if (mode === 'choose' && refillPile == null) {
+        this.pendingRefill = { innings: this.currentIndex };
+      } else {
+        if (!pile || pile.deck.size === 0) {
+          const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+          pile = piles.length ? piles[Math.floor(this.rng() * piles.length)] : null;
+        }
+        replacement = pile ? pile.deck.draw() : null;
       }
-      replacement = pile ? pile.deck.draw() : null;
-    } else {
-      replacement = null; // drawn after discarding, so a small deck can recycle
     }
+    // (single-deck mode draws its replacement after discarding, so a small deck can recycle)
     return this.resolveBall(shot, false, replacement);
+  }
+
+  /** Piles that the batter may draw their pending replacement card from. */
+  refillChoices() {
+    if (!this.pendingRefill) return [];
+    const inn = this.innings[this.pendingRefill.innings];
+    return inn.battingPiles.filter((p) => p.deck.size > 0).map((p) => p.index);
+  }
+
+  /** (batterRefill 'choose') The batter draws their replacement card, after the ball. */
+  refillBatter(pileIndex) {
+    if (!this.pendingRefill) throw new Error('No replacement card is due');
+    const inn = this.innings[this.pendingRefill.innings];
+    const pile = inn.battingPiles[pileIndex];
+    if (!pile || pile.deck.size === 0) throw new Error(`Cannot draw from pile ${pileIndex}`);
+    inn.batterHand.push(pile.deck.draw());
+    sortByPile(inn);
+    this.pendingRefill = null;
   }
 
   /** Batter plays the top card of a pile (or the deck) without seeing it first. */
@@ -498,6 +536,7 @@ export class Game {
     if (inn.battingPiles) {
       inn.battingPiles.find((p) => p.id === shot.pile).deck.discard(shot);
       if (replacement) inn.batterHand.push(replacement);
+      sortByPile(inn);
     } else {
       inn.battingDeck.discard(shot);
       if (!shotBlind) {

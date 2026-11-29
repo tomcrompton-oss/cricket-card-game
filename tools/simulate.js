@@ -1,29 +1,43 @@
 #!/usr/bin/env node
-// Plays many games with random card choices to get a quick feel for how a
+// Plays many computer-vs-computer games to get a quick feel for how a
 // ruleset (and its options) balances: typical scores, wickets, win rates.
 //
 // Usage:
-//   node tools/simulate.js                       # every ruleset, default options
-//   node tools/simulate.js basic games=5000 bowlerHandSize=4 blindChance=0.3
+//   node tools/simulate.js                                  # every ruleset, random play
+//   node tools/simulate.js basic batter=smart               # smart batter v random bowler
+//   node tools/simulate.js basic batter=smart wicketValue=10 games=5000 bowlerCardVisible=false
 //
-// Any option key from the ruleset (or the common options) can be passed as key=value.
+// Simulator settings:
+//   games=N           number of games (default 2000)
+//   batter=NAME       batting strategy: random | smart (default random)
+//   bowler=NAME       bowling strategy: random (default random)
+//   wicketValue=N     (smart batter) how many runs it thinks a wicket is worth (default 6)
+//   blindChance=P     (random players) chance of playing a pile's top card unseen (default 0.2)
+// Any other key=value is a game option (see docs/RULESETS.md), e.g. overs=5.
 
-import { Game, oversText } from '../src/engine.js';
+import { Game } from '../src/engine.js';
 import { RULESETS, getRuleset } from '../src/rulesets/index.js';
+import { BATTERS, BOWLERS, playGame } from './strategies.js';
 
 const args = process.argv.slice(2);
-const overrides = {};
+const options = {};
 const ids = [];
 for (const a of args) {
   const m = a.match(/^([\w-]+)=(.*)$/);
-  if (m) overrides[m[1]] = m[2];
+  if (m) options[m[1]] = m[2];
   else ids.push(a);
 }
-const games = Number(overrides.games || 2000);
-// Chance that a random player plays the top card of a pile unseen instead of from hand.
-const blindChance = Number(overrides.blindChance ?? 0.2);
-delete overrides.games;
-delete overrides.blindChance;
+const take = (key, fallback) => {
+  const v = options[key] ?? fallback;
+  delete options[key];
+  return v;
+};
+const games = Number(take('games', 2000));
+const batterName = take('batter', 'random');
+const bowlerName = take('bowler', 'random');
+const params = { wicketValue: Number(take('wicketValue', 6)), blindChance: Number(take('blindChance', 0.2)) };
+const batter = BATTERS[batterName] || fail(`Unknown batter "${batterName}" (${Object.keys(BATTERS).join(', ')})`);
+const bowler = BOWLERS[bowlerName] || fail(`Unknown bowler "${bowlerName}" (${Object.keys(BOWLERS).join(', ')})`);
 
 const rulesets = ids.length ? ids.map((id) => getRuleset(id) || fail(`Unknown ruleset "${id}"`)) : RULESETS;
 
@@ -33,53 +47,54 @@ function fail(msg) {
   process.exit(1);
 }
 
-function randomIndex(n, rng) {
-  return Math.floor(rng() * n);
-}
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
 for (const ruleset of rulesets) {
-  const stats = { runs: [], wickets: 0, balls: 0, innings: 0, wins: [0, 0], ties: 0, chases: 0 };
-  let options;
+  const runs = [];
+  const wickets = [];
+  const balls = [];
+  const fours = [];
+  const sixes = [];
+  const counts = { batterWins: 0, balls: 0, blindShots: 0 };
+  const wins = [0, 0];
+  let ties = 0;
+  let resolved;
   for (let g = 0; g < games; g++) {
-    const game = new Game({ ruleset, options: overrides, seed: `sim-${ruleset.id}-${g}` });
-    options = game.options;
-    while (game.phase !== 'gameOver') {
-      const inn = game.current;
-      if (game.phase === 'chooseBowler') {
-        const ok = game.availableBowlers();
-        game.chooseBowler(ok[randomIndex(ok.length, game.rng)]);
-      } else if (game.phase === 'bowl') {
-        if (game.canBowlBlind() && game.rng() < blindChance) game.bowlBlind();
-        else game.bowl(randomIndex(inn.bowlerHand.length, game.rng));
-      } else if (game.phase === 'bat') {
-        const piles = inn.battingPiles ? inn.battingPiles.length : 1;
-        const p = randomIndex(piles, game.rng);
-        if (game.canBatBlind(p) && game.rng() < blindChance) game.batBlind(p);
-        else game.bat(randomIndex(inn.batterHand.length, game.rng), { refillPile: randomIndex(piles, game.rng) });
-      } else if (game.phase === 'inningsOver') game.nextInnings();
+    const game = new Game({ ruleset, options, seed: `sim-${ruleset.id}-${g}` });
+    resolved = game.options;
+    playGame(game, { batter, bowler, params });
+    for (const inn of game.innings) {
+      runs.push(inn.runs);
+      wickets.push(inn.wickets);
+      balls.push(inn.balls);
+      fours.push(inn.log.filter((b) => b.outcome.runs === 4).length);
+      sixes.push(inn.log.filter((b) => b.outcome.runs === 6).length);
+      for (const b of inn.log) {
+        counts.balls++;
+        if (b.outcome.winner === 'batter') counts.batterWins++;
+        if (b.shotBlind) counts.blindShots++;
+      }
     }
-    const first = game.innings[0];
-    stats.runs.push(first.runs);
-    stats.wickets += first.wickets;
-    stats.balls += first.balls;
-    stats.innings += 1;
-    if (game.result.winner == null) stats.ties++;
-    else {
-      stats.wins[game.result.winner]++;
-      if (game.result.winner === game.innings[1].battingPlayer) stats.chases++;
-    }
+    if (game.result.winner == null) ties++;
+    else wins[game.result.winner]++;
   }
-  const sorted = [...stats.runs].sort((a, b) => a - b);
+  const sorted = [...runs].sort((a, b) => a - b);
   const pct = (p) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
-  const mean = stats.runs.reduce((a, b) => a + b, 0) / stats.innings;
+  const avgBalls = Math.round(mean(balls));
 
-  console.log(`\n${ruleset.name} (${ruleset.id}) — ${games} games, random play`);
-  console.log(`  options: ${JSON.stringify(options)}`);
-  console.log(`  1st innings score: mean ${mean.toFixed(1)}, median ${pct(0.5)}, 10th–90th pct ${pct(0.1)}–${pct(0.9)}`);
-  console.log(`  1st innings wickets: mean ${(stats.wickets / stats.innings).toFixed(2)} of ${options.wickets}`);
-  console.log(`  1st innings length: mean ${oversText(Math.round(stats.balls / stats.innings))} of ${options.overs} overs`);
   console.log(
-    `  results: batting first won ${((100 * (games - stats.chases - stats.ties)) / games).toFixed(1)}%, ` +
-      `chasing won ${((100 * stats.chases) / games).toFixed(1)}%, ties ${((100 * stats.ties) / games).toFixed(1)}%`,
+    `\n${ruleset.name} (${ruleset.id}): ${games} games, batter=${batterName}, bowler=${bowlerName}` +
+      (batterName === 'smart' ? `, wicketValue=${params.wicketValue}` : ''),
+  );
+  console.log(`  options: ${JSON.stringify(resolved)}`);
+  console.log(`  innings score: mean ${mean(runs).toFixed(1)}, median ${pct(0.5)}, 10th-90th pct ${pct(0.1)}-${pct(0.9)}`);
+  console.log(
+    `  wickets: mean ${mean(wickets).toFixed(2)} of ${resolved.wickets} · overs batted: mean ${Math.floor(avgBalls / 6)}.${avgBalls % 6} of ${resolved.overs}`,
+  );
+  console.log(
+    `  per innings: ${mean(fours).toFixed(1)} fours, ${mean(sixes).toFixed(1)} sixes · batter wins ${((100 * counts.batterWins) / counts.balls).toFixed(0)}% of balls · ${((100 * counts.blindShots) / counts.balls).toFixed(0)}% of shots played unseen`,
+  );
+  console.log(
+    `  results: Player 1 won ${((100 * wins[0]) / games).toFixed(1)}%, Player 2 won ${((100 * wins[1]) / games).toFixed(1)}%, ties ${((100 * ties) / games).toFixed(1)}%`,
   );
 }

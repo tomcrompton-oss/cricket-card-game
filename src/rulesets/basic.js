@@ -33,6 +33,8 @@ export default {
     maxOversPerBowler: 2,
     bowlerHandSize: 3,
     allowBlindDraw: true,
+    bowlerCardVisible: true,
+    batterRefill: 'samePile',
   },
 
   buildBowlers() {
@@ -100,9 +102,11 @@ export default {
       <ol>
         <li>Each over the bowling player picks a bowler (max ${options.maxOversPerBowler} overs each, not two in a row)
           and draws ${options.bowlerHandSize || 'all their'} cards from that bowler's pile.</li>
-        <li>The bowler plays a card face down: one from hand${options.allowBlindDraw ? ', or the top card of the bowler\'s pile unseen' : ''}.</li>
-        <li>The batter (hand of ${options.handSize}) plays a shot: one from hand${options.allowBlindDraw ? ', or the top card of any pile unseen' : ''}.
-          After playing from hand they draw a replacement${options.batterRefill === 'choose' ? ' from a pile of their choice' : ' from a random pile'}.</li>
+        <li>The bowler plays a card${options.bowlerCardVisible ? ', face up' : ' face down'}: one from hand${options.allowBlindDraw ? ', or the top card of the bowler\'s pile unseen' : ''}.</li>
+        <li>The batter (hand of ${options.handSize})${options.bowlerCardVisible ? ' sees the delivery, then' : ''} plays a shot: one from hand${options.allowBlindDraw ? ', or the top card of any pile unseen' : ''}.
+          After playing from hand they draw a replacement ${
+            { samePile: 'from the same pile, so they keep one card of each type', choose: 'from a pile of their choice once the ball is over', random: 'from a random pile' }[options.batterRefill]
+          }.</li>
         <li>Higher score wins. The winner's corner result happens: <b>W</b> or <b>Dot</b> for a delivery, runs for a shot.
           Bowling cards have even scores and batting cards odd, so there are no draws.</li>
         <li>The winning card is laid in the over's row; six cards make the over. Then pick the next bowler.</li>

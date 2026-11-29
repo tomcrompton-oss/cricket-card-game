@@ -10,8 +10,7 @@ let game = null;
 // UI-only state:
 //   handoff      - which "pass the device" screen is up ('bowler' | 'batter' | null)
 //   showResult   - showing the result of the last ball
-//   selectedShot - (piles mode, batter chooses refill) hand index waiting for a refill pile
-let ui = { handoff: null, showResult: false, selectedShot: null };
+let ui = { handoff: null, showResult: false };
 let lastSetup = null;
 
 const esc = (s) =>
@@ -103,7 +102,7 @@ function startGame({ ruleset, players, options }) {
   lastSetup = { ruleset, players, options: game.options };
   writeUrlSetup(lastSetup);
   rulesetLabel.textContent = `Ruleset: ${ruleset.name}`;
-  ui = { handoff: game.options.passScreens ? 'bowler' : null, showResult: false, selectedShot: null };
+  ui = { handoff: game.options.passScreens ? 'bowler' : null, showResult: false };
   render();
 }
 
@@ -319,7 +318,22 @@ function playArea() {
       </div>
       <p class="outcome ${b.outcome.wicket ? 'w' : ''}">${esc(b.outcome.text)}</p>
       ${endNotice(b)}
-      <div class="actions"><button data-action="continue">${next}</button></div>`;
+      ${
+        game.pendingRefill
+          ? `<p><b>${esc(game.players[game.innings[game.pendingRefill.innings].battingPlayer])}</b>, which pile do you want your replacement card from?</p>
+             <div class="hand piles">${game.innings[game.pendingRefill.innings].battingPiles
+               .map((p) =>
+                 facedown({
+                   color: p.color,
+                   label: p.name,
+                   sub: p.deck.size ? `Draw from here · ${p.deck.size}` : 'Empty',
+                   attrs: `data-refill="${p.index}"`,
+                   disabled: !game.refillChoices().includes(p.index),
+                 }),
+               )
+               .join('')}</div>`
+          : `<div class="actions"><button data-action="continue">${next}</button></div>`
+      }`;
   }
 
   if (game.phase === 'inningsOver') {
@@ -400,20 +414,10 @@ function playArea() {
     : facedown({ color: cb?.color, label: cb ? cb.name : 'Delivery', sub: 'Face down', button: false });
 
   const piles = inn.battingPiles;
-  const choosingRefill = ui.selectedShot != null;
   let pileButtons = '';
   if (piles) {
     pileButtons = piles
       .map((p, i) => {
-        if (choosingRefill) {
-          return facedown({
-            color: p.color,
-            label: p.name,
-            sub: p.deck.size ? `Draw replacement from here · ${p.deck.size}` : 'Empty',
-            attrs: `data-refill="${i}"`,
-            disabled: !p.deck.size,
-          });
-        }
         if (!game.options.allowBlindDraw) return '';
         return facedown({
           color: p.color,
@@ -433,17 +437,20 @@ function playArea() {
     });
   }
 
-  const instructions = choosingRefill
-    ? `You're playing <b>${esc(inn.batterHand[ui.selectedShot].name)}</b>. Which pile do you want your replacement card from?
-       <button class="secondary small" data-action="cancel-shot">Change shot</button>`
-    : `Play a card from your hand${game.options.allowBlindDraw ? ', or the top card of a pile without looking' : ''}.`;
+  const instructions = `Play a card from your hand${game.options.allowBlindDraw ? ', or the top card of a pile without looking' : ''}.`;
 
   return `
     <h2>${esc(game.batterName)}, choose a shot</h2>
-    <div class="reveal">${delivery}<span class="muted">${cb ? `${esc(cb.name)} is bowling. ` : ''}${game.options.bowlerCardVisible ? '' : 'The delivery is face down.'}</span></div>
+    <div class="reveal">${delivery}<span class="muted">${cb ? `${esc(cb.name)} is bowling. ` : ''}${
+      !game.options.bowlerCardVisible
+        ? 'The delivery is face down.'
+        : game.pendingDelivery.score != null
+          ? `To win, your shot must score more than ${esc(game.pendingDelivery.score)}.`
+          : ''
+    }</span></div>
     <p class="muted">${instructions}</p>
     <div class="hand">${inn.batterHand
-      .map((c, i) => card(c, { button: true, index: i, extraClass: ui.selectedShot === i ? 'selected' : '' }))
+      .map((c, i) => card(c, { button: true, index: i }))
       .join('')}</div>
     ${pileButtons ? `<div class="hand piles">${pileButtons}</div>` : ''}`;
 }
@@ -486,7 +493,6 @@ function ballLog() {
 // --------------------------------------------------------------- events ----
 
 function afterBat() {
-  ui.selectedShot = null;
   ui.showResult = true;
 }
 
@@ -505,16 +511,11 @@ app.addEventListener('click', (e) => {
       game.bowl(index);
       ui.handoff = pass ? 'batter' : null;
     } else if (game.phase === 'bat') {
-      if (game.current.battingPiles && game.options.batterRefill === 'choose') {
-        ui.selectedShot = ui.selectedShot === index ? null : index;
-      } else {
-        game.bat(index);
-        afterBat();
-      }
+      game.bat(index);
+      afterBat();
     }
-  } else if (d.refill != null && ui.selectedShot != null) {
-    game.bat(ui.selectedShot, { refillPile: Number(d.refill) });
-    afterBat();
+  } else if (d.refill != null && game.pendingRefill) {
+    game.refillBatter(Number(d.refill));
   } else {
     switch (d.action) {
       case 'bowl-blind':
@@ -524,9 +525,6 @@ app.addEventListener('click', (e) => {
       case 'bat-blind':
         game.batBlind(Number(d.pile));
         afterBat();
-        break;
-      case 'cancel-shot':
-        ui.selectedShot = null;
         break;
       case 'reveal-hand':
         ui.handoff = null;
