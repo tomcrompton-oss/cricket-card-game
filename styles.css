@@ -338,3 +338,171 @@ button.small { padding: 0.2rem 0.6rem; font-size: 0.85rem; margin-left: 0.5rem; 
 .traits { font-weight: 400; font-size: 0.85rem; }
 .mini-card.upside-down .mini-name { margin-top: 1.3rem; }
 .mini-card.upside-down .mini-score { left: auto; right: 0.35rem; }
+
+/* ======================================================================
+   Table view (desktop-first): bowler's side, pitch, batter's side, and a
+   score column with the current over stacked like a scorecard.
+   ====================================================================== */
+:root {
+  --felt: #2f6b3a;
+  --felt-dark: #24532d;
+  --art-grass: #5f9e50;
+  --art-strip: #dcc78f;
+  --art-sky: #d7e8f4;
+  --art-turf: #6fae5c;
+  --art-ink: #1d2a1f;
+  --art-line: #ffffff;
+  --art-ball: #c0281f;
+  --art-stump: #f6eedb;
+  --art-bail: #b9853a;
+  --art-face-mix: #ffffff;
+  --card-w: 8.4rem;
+  --card-h: 13.4rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --felt: #1f4527; --felt-dark: #183820; --art-sky: #b9cfe0; --art-face-mix: #2a332d;
+  }
+}
+:root[data-theme='dark'] { --felt: #1f4527; --felt-dark: #183820; --art-sky: #b9cfe0; --art-face-mix: #2a332d; }
+
+main { max-width: 1360px; }
+
+.table {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15.5rem;
+  grid-template-areas: 'bowl score' 'pitch score' 'bat score';
+  gap: 0.75rem;
+  background: radial-gradient(ellipse at 40% 45%, var(--felt) 0%, var(--felt-dark) 100%);
+  border-radius: 16px;
+  padding: 0.9rem;
+  margin-bottom: 1rem;
+  color: var(--on-dark);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.bowling-zone { grid-area: bowl; }
+.pitch-zone { grid-area: pitch; }
+.batting-zone { grid-area: bat; }
+.score-side { grid-area: score; display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+
+.zone { background: rgba(0, 0, 0, 0.14); border-radius: 12px; padding: 0.55rem 0.7rem 0.7rem; min-width: 0; }
+.zone-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 0.45rem; }
+.zone-title { font-weight: 700; letter-spacing: 0.02em; }
+.table .muted { color: rgba(255, 255, 255, 0.78); }
+.zone-row { display: flex; align-items: flex-start; gap: 0.9rem; min-height: var(--card-h); }
+.hand-row { display: flex; align-items: flex-start; flex: 1; min-width: 0; padding-left: 0.4rem; }
+.hand-row > * + * { margin-left: -1.6rem; }
+.hand-row > *:hover, .hand-row > *:focus-within { z-index: 2; }
+.pile-row { display: flex; gap: 0.5rem; }
+.small { font-size: 0.85rem; }
+
+/* Cards on the table */
+.table .card, .choose-row .card { width: var(--card-w); min-height: var(--card-h); position: relative; }
+.card .art { display: block; width: 100%; height: auto; border-radius: 6px; margin: 0.15rem 0 0.1rem; }
+.card .name { font-size: 0.98rem; line-height: 1.15; }
+.card .text { font-size: 0.74rem; }
+.card-score { font-size: 1.35rem; }
+.card.in-hand { transition: transform 0.15s ease; }
+button.card.in-hand:hover, button.card.can-play:hover { transform: translateY(-10px); }
+.card.back { background: repeating-linear-gradient(45deg, var(--card-color, #566573), var(--card-color, #566573) 7px, rgba(0, 0, 0, 0.22) 7px, rgba(0, 0, 0, 0.22) 14px); }
+.card.pile { width: 6.4rem; min-height: 9rem; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.25), 6px 6px 0 rgba(0, 0, 0, 0.15); }
+.card.pile.can-play { outline: 3px solid var(--highlight); outline-offset: 2px; cursor: pointer; }
+.facedown-choice { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+.facedown-actions { display: flex; gap: 0.3rem; }
+.facedown-actions button { padding: 0.2rem 0.55rem; font-size: 0.8rem; }
+.table button.secondary { color: var(--on-dark); border-color: rgba(255, 255, 255, 0.7); }
+.table button.secondary:hover { background: rgba(255, 255, 255, 0.12); }
+.portrait.empty { display: flex; align-items: center; justify-content: center; text-align: center; border-style: dashed; background: rgba(255, 255, 255, 0.08); color: var(--on-dark); }
+
+/* Portraits */
+.card.portrait .art-face { border-radius: 8px; }
+.card.player-card .text.trait { font-size: 0.7rem; line-height: 1.2; }
+.card.player-card .note { font-weight: 700; color: var(--ink); }
+.card.player-card { min-height: 15rem; }
+.choose-row { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
+
+/* The pitch */
+.pitch-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; min-height: 16rem; padding: 0.4rem; }
+.pitch-slots { display: flex; align-items: center; gap: 1rem; }
+.slot { width: var(--card-w); min-height: var(--card-h); border: 2px dashed rgba(255, 255, 255, 0.35); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; }
+.slot:has(.card) { border-color: transparent; }
+.slot-label { color: rgba(255, 255, 255, 0.6); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.table .vs { color: rgba(255, 255, 255, 0.75); }
+.table .blind-tag { color: rgba(255, 255, 255, 0.8); }
+.centre-prompt, .centre-msg, .centre-result { text-align: center; max-width: 52rem; }
+.centre-prompt h2, .centre-msg h2 { margin: 0 0 0.25rem; }
+.centre-msg { background: var(--surface); color: var(--ink); border-radius: 12px; padding: 0.9rem 1.1rem; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
+.centre-msg .muted { color: var(--muted); }
+.centre-msg button.secondary { color: var(--secondary-fg); border-color: var(--secondary-fg); }
+.centre-result { background: rgba(0, 0, 0, 0.22); border-radius: 12px; padding: 0.6rem 1rem; }
+.centre-result .outcome { margin: 0; color: var(--on-dark); }
+.centre-result .outcome.w { color: #ffb3ad; }
+.centre-result .notice { margin: 0.5rem 0 0; color: var(--ink); }
+.centre-result .choice { border-top-color: rgba(255, 255, 255, 0.25); color: var(--on-dark); }
+.centre-result .actions, .centre-msg .actions { justify-content: center; }
+.handoff .who { color: var(--ink); }
+
+/* Score column */
+.score-box { background: var(--surface); color: var(--ink); border-radius: 12px; padding: 0.7rem 0.9rem; text-align: right; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); }
+.score-team { font-weight: 700; color: var(--muted); }
+.score-big { font-size: 3.1rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.score-overs { color: var(--muted); font-variant-numeric: tabular-nums; }
+.score-need { margin-top: 0.3rem; font-weight: 700; color: var(--accent); }
+.score-other { margin-top: 0.35rem; font-size: 0.9rem; font-weight: 600; }
+.score-other span { color: var(--muted); font-weight: 400; }
+
+/* The current over, stacked: each card covers all but the top strip of the one before */
+.over-stack-wrap { background: rgba(0, 0, 0, 0.14); border-radius: 12px; padding: 0.55rem; flex: 1; }
+.over-stack-head { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 600; font-size: 0.85rem; margin-bottom: 0.5rem; }
+.over-stack { display: flex; flex-direction: column; align-items: center; }
+.over-stack .card { margin: 0; box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.25); }
+.over-stack .card + .card { margin-top: calc(-1 * var(--card-h) + 2.35rem); }
+.stack-empty { border: 2px dashed rgba(255, 255, 255, 0.35); border-radius: 12px; width: var(--card-w); min-height: var(--card-h); display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; font-size: 0.85rem; color: rgba(255, 255, 255, 0.7); }
+.outcome-chip { margin-left: auto; margin-right: 0.25rem; font-size: 0.7rem; font-weight: 800; padding: 0.1rem 0.35rem; border-radius: 5px; background: var(--subtle); color: var(--ink); }
+.outcome-chip.w { background: var(--accent); color: #fff; }
+.outcome-chip.b4 { background: var(--four); color: #fff; }
+.outcome-chip.b6 { background: var(--six); color: #fff; }
+
+/* ---------------------------------------------------------------- art ---- */
+.art-delivery .grass { fill: var(--art-grass); }
+.art-delivery .strip { fill: var(--art-strip); }
+.art-delivery .crease { stroke: var(--art-line); stroke-width: 0.8; }
+.art .stumps line { stroke: var(--art-stump); stroke-width: 1.7; stroke-linecap: round; }
+.art .stumps .bail { stroke: var(--art-bail); stroke-width: 1.3; }
+.art .burst, .art .spark { stroke: #ffd23f; stroke-width: 1.1; stroke-linecap: round; fill: none; }
+.art .flight { fill: none; stroke: var(--art-line); stroke-width: 1.6; stroke-dasharray: 2 2.4; stroke-linecap: round; }
+.art-face .brim { filter: brightness(0.85); }
+.art-shot .flight, .art-fielding .flight { stroke: var(--art-ball); }
+.art .ball { fill: var(--art-ball); stroke: #fff; stroke-width: 0.6; }
+.art .pitch-mark { fill: rgba(0, 0, 0, 0.28); }
+.art .gloves ellipse { fill: #f1e9cf; stroke: rgba(0, 0, 0, 0.3); stroke-width: 0.5; }
+.art .sky { fill: var(--art-sky); }
+.art .turf { fill: var(--art-turf); }
+.art-shot .batter line, .art-shot .batter polyline { stroke: var(--art-ink); stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.art-shot .legs polyline { stroke-width: 6; }
+.art-shot .torso { stroke-width: 10; }
+.art-shot .arms { stroke-width: 4.5; }
+.art-shot .bat { stroke: #c9a46a !important; stroke-width: 4.5; }
+.art-shot .head { fill: var(--art-ink); }
+.art-shot .helmet-peak { stroke: var(--art-ink); stroke-width: 2.4; stroke-linecap: round; }
+.art-fielding .hands path { fill: #e8b48f; stroke: #8a5a3a; stroke-width: 1; }
+.art-face .bg { fill: color-mix(in srgb, var(--kit) 24%, var(--art-face-mix)); }
+.art-face .shirt { fill: #f4f1e6; }
+.art-face .collar { fill: none; stroke: var(--kit); stroke-width: 3; }
+.art-face .skin { fill: var(--skin); }
+.art-face .hairfill { fill: var(--hair); stroke: var(--hair); stroke-width: 3; }
+.art-face .features circle, .art-face .features ellipse { fill: #2b1d14; }
+.art-face .features .shine { fill: #fff; }
+.art-face .line { stroke: #2b1d14; stroke-width: 2.2; fill: none; stroke-linecap: round; }
+.art-face .line.thick { stroke-width: 3.4; }
+.art-face .shades { fill: #121212; }
+.art-face .teeth { fill: #fff; stroke: #2b1d14; stroke-width: 2; }
+.art-face .stubble { fill: none; stroke: var(--hair); stroke-width: 5; stroke-dasharray: 0.6 1.8; opacity: 0.55; }
+.art-face .helmet { fill: #1b2a4a; }
+.art-face .grille { stroke: #a5adb6; stroke-width: 2.2; fill: none; }
+.art-face .cap { fill: var(--kit); }
+
+@media (prefers-reduced-motion: reduce) {
+  button.card.in-hand:hover, button.card.can-play:hover { transform: none; }
+}
+.hand-row.own > * + * { margin-left: 0.55rem; }

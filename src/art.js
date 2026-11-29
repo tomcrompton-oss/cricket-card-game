@@ -243,7 +243,7 @@ export function faceArt(id, role = 'batter') {
     head = `<path class="helmet" d="M24 50 q0 -32 26 -32 q26 0 26 32 z"/><path class="helmet" d="M22 48 h56 l-2 5 h-52 z"/>
       <path class="grille" d="M27 58 q23 10 46 0 M28 64 q22 9 44 0 M50 54 v18"/>`;
   } else if (role === 'bowler') {
-    head = `<path class="hairfill" d="M26 54 q-2 -20 8 -26 M74 54 q2 -20 -8 -26"/><path class="cap" d="M26 44 q0 -26 24 -26 q24 0 24 26 z"/><path class="cap" d="M50 44 h34 q-4 6 -14 6 h-20 z"/>`;
+    head = `<path class="hairfill" d="M27 52 q-2 -16 6 -22 M73 52 q2 -16 -6 -22"/><path class="cap" d="M26 42 q0 -24 24 -24 q24 0 24 24 z"/><path class="cap brim" d="M44 40 h34 q6 0 8 3 q-20 3 -42 0 z"/>`;
   } else {
     head = `<path class="cap" d="M28 42 q0 -24 22 -24 q22 0 22 24 z"/><ellipse class="cap" cx="50" cy="43" rx="36" ry="6"/>`;
   }

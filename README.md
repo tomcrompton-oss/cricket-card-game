@@ -27,6 +27,13 @@ python3 -m http.server 8000
 Then open http://localhost:8000. (Opening `index.html` directly from disk won't
 work because browsers block JavaScript modules on `file://`.)
 
+The game is laid out as a card table (best on a desktop screen): the bowler's
+side at the top, the batter's side at the bottom, the cards being played in the
+middle, and the total and the current over's result cards (overlapping, so each
+card's result corner shows) on the right. Every card has its own illustration:
+deliveries show the ball's path to the stumps, shots a silhouetted batter, and
+player cards a cartoon portrait. Cards slide and turn over as they're played.
+
 The settings you start a match with are saved in the page URL, so you can
 bookmark or share a link to a particular rules variant.
 
