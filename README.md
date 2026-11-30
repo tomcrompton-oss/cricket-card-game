@@ -128,6 +128,14 @@ Squads, plus:
   roll a die and add the +1/-1s). A per-shot-type modifier setting
   (`typeMods`) adds a fixed bonus or penalty to each shot type.
 
+Full T10 matches (one innings each), where how much a wicket is worth to the
+batter changes with balls left, wickets in hand and the required rate, plus a
+random aggression factor per team per match:
+
+```bash
+node tools/matches.js games=400 battingStyle=hand swapPerBall=true
+```
+
 Batting and bowling averages by role, without innings situation:
 
 ```bash

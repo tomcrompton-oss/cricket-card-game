@@ -120,6 +120,12 @@ Either side:
   5.3 / 3.0 / 1.0. The smart batter now refills with the card that most improves
   its best answer across deliveries (it used to always take Defensive).
 
+- **Full T10 matches** (tools/matches.js, 400 each, dynamic wicket value):
+  hand + swap - batting first 100.9/5.3, chasing 94.0/4.7, 9% of matches have a
+  side bowled out, batting first wins 41%, chasing 58%, ties 1.3%; turn over -
+  77.3/6.8 and 67.9/5.9, 32% with a side bowled out, 48.5% v 48%, ties 3.5%.
+  More aggressive teams don't win more often (46-50%).
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.
