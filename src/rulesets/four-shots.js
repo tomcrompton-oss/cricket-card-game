@@ -80,6 +80,11 @@ const OUT_OF_ZONE = -99;
 
 const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
 
+/** A bowler's pack at the chosen size: the 24 cards, or for 48 each card twice (same mix). */
+function packOf(cards, size) {
+  return String(size) === '48' ? [...cards, ...cards] : cards;
+}
+
 /** The batting class of a players-deck player. */
 function classOf(p) {
   if (p.kind === 'batter') return STARS.includes(p.name) ? 'star' : 'top';
@@ -140,6 +145,16 @@ export default {
       ],
     },
     { key: 'traits', label: "Players' strengths and weaknesses", type: 'boolean', default: false },
+    {
+      key: 'packSize',
+      label: "Cards in each bowler's pack (24 suits 2-over spells; 48 for 4 overs in T20)",
+      type: 'select',
+      default: '24',
+      choices: [
+        { value: '24', label: '24 cards' },
+        { value: '48', label: '48 cards' },
+      ],
+    },
     {
       key: 'makeups',
       label: "Hand makeups: each player's forced shot types plus free cards (e.g. 'defensive, controlled +2')",
@@ -250,7 +265,7 @@ export default {
           handSize: p.bowl,
           player: p,
           text: `${type.name} · hand of ${p.bowl}${options.traits !== false ? ` · ${p.strength.text}, ${p.weakness.text}` : ''}`,
-          cards: type.cards.map(([name, score, printed, length, line]) => {
+          cards: packOf(type.cards, options.packSize).map(([name, score, printed, length, line]) => {
             const result = options.deliveryResults === 'printed' ? printed : stumpsResult(length, line);
             return {
             name: qualityName(name, score, type.id),

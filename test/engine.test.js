@@ -867,6 +867,18 @@ test('makeups: a bunny who can only slog holds just a slog; caps limit drawing (
   assert.ok(!g2.refillChoices().includes(0), 'only one card of a type with no forced card');
 });
 
+test('bowling packs: 48 cards is the 24-card pack twice (same mix)', () => {
+  const count = (g) => {
+    const c = {};
+    for (const x of g.innings[0].bowlers[0].deck.drawPile) c[`${x.name}|${x.length}|${x.line}|${x.result}`] = (c[`${x.name}|${x.length}|${x.line}|${x.result}`] || 0) + 1;
+    return c;
+  };
+  const a = count(new Game({ ruleset: fourShots, seed: 1 }));
+  const b = count(new Game({ ruleset: fourShots, seed: 1, options: { packSize: '48' } }));
+  assert.deepEqual(Object.keys(b).sort(), Object.keys(a).sort());
+  for (const k of Object.keys(a)) assert.equal(b[k], 2 * a[k]);
+});
+
 test('a new batter cannot be chosen while the other side still owes a card draw', () => {
   const game = new Game({ ruleset: fourShots, seed: 0, options: { battingStyle: 'hand' } });
   game.pendingBatting = { innings: 1, refill: 1, discard: 0, slots: [0] };

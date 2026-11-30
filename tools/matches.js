@@ -76,6 +76,7 @@ function newStats() {
   aggressiveWins: 0,
   decided: 0,
   resolved: null,
+  phases: [0, 1, 2].map(() => ({ runs: 0, wickets: 0, balls: 0 })), // powerplay, middle, death
   };
 }
 
@@ -94,6 +95,20 @@ function play(stats, g) {
     const params = { wicketValue: wicketValue(game, aggression, 0.8 + 0.4 * rng()) };
     const batting = game.pendingBatting || game.phase === 'bat' || game.phase === 'chooseBatter';
     apply(game, (batting ? smartBatter : smartBowler)(game, params));
+  }
+  const overs = game.options.overs;
+  const phaseOf = (over) => (over < Math.round(overs * 0.3) ? 0 : over < Math.round(overs * 0.75) ? 1 : 2);
+  for (const inn of game.innings) {
+    let legal = 0;
+    for (const b of inn.log) {
+      const ph = stats.phases[phaseOf(Math.floor(legal / 6))];
+      ph.runs += b.outcome.runs;
+      ph.wickets += b.outcome.wicket ? 1 : 0;
+      if (b.legal) {
+        ph.balls++;
+        legal++;
+      }
+    }
   }
   game.innings.forEach((inn, i) => {
     stats.innings[i].push({ runs: inn.runs, wickets: inn.wickets, balls: inn.balls, allOut: inn.wickets >= game.options.wickets });
@@ -121,6 +136,11 @@ function merge(a, b) {
   a.innings[0].push(...b.innings[0]);
   a.innings[1].push(...b.innings[1]);
   a.resolved ||= b.resolved;
+  a.phases.forEach((p, i) => {
+    p.runs += b.phases[i].runs;
+    p.wickets += b.phases[i].wickets;
+    p.balls += b.phases[i].balls;
+  });
   return a;
 }
 
@@ -156,7 +176,7 @@ const quant = (xs, q) => {
 };
 const fmt = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : '-');
 
-console.log(`\n${ruleset.name}: ${games} T10 matches, smart v smart, dynamic wicket value (base ${base}, par ${par}/over)`);
+console.log(`\n${ruleset.name}: ${games} T${resolved.overs} matches, smart v smart, dynamic wicket value (base ${base}, par ${par}/over)`);
 console.log(`  options: battingStyle=${resolved.battingStyle}, swapPerBall=${resolved.swapPerBall}, allowBlindDraw=${resolved.allowBlindDraw}, scoring=${resolved.scoring}`);
 console.log('                 avg score  median  10th-90th  avg wkts  avg overs  bowled out');
 ['Batting first', 'Chasing'].forEach((label, i) => {
@@ -172,4 +192,15 @@ console.log(`  matches with a side bowled out: ${pct(anyAllOut)}`);
 console.log(
   `  results: batting first won ${pct(stats.firstWins)} (avg margin ${fmt(mean(stats.runMargins))} runs), chasing won ${pct(stats.secondWins)} (avg ${fmt(mean(stats.wicketMargins))} wickets left), ties ${pct(stats.ties)} (would need a bowl-out)`,
 );
+{
+  const o = resolved.overs;
+  const cut1 = Math.round(o * 0.3);
+  const cut2 = Math.round(o * 0.75);
+  const names = [`overs 1-${cut1}`, `overs ${cut1 + 1}-${cut2}`, `overs ${cut2 + 1}-${o}`];
+  console.log(
+    `  by phase (runs per over, balls per wicket): ${stats.phases
+      .map((p, i) => `${names[i]} ${fmt((6 * p.runs) / p.balls)} rpo, ${fmt(p.balls / p.wickets)} b/w`)
+      .join(' · ')}`,
+  );
+}
 console.log(`  the more aggressive team won ${pct(stats.aggressiveWins, stats.decided)} of decided matches`);
