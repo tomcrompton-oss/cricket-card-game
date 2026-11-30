@@ -95,6 +95,10 @@ bookmark or share a link to a particular rules variant.
 
 Squads, plus:
 
+- **Batting classes:** star batter (6 cards), top-order batter (5), batting
+  all-rounder (4), bowling all-rounder (3), bowler (2) and bunny (1). Each side
+  is dealt 2 stars, 4 top-order, one of each all-rounder, 2 bowlers and a bunny.
+
 - **Four batting piles:** Defensive (leaves and blocks), Controlled (drop and
   run, nudges, glances), Attacking (drives, cuts, pulls) and Slog (lofts, hooks,
   slog sweeps). Defensive cards score highest but make few runs; slogs score

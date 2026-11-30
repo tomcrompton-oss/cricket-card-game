@@ -533,3 +533,5 @@ button.card.in-hand:hover, button.card.can-play:hover { transform: translateY(-1
 .card.out-zone { opacity: 0.55; }
 .card.out-zone::after { content: 'Loses: outside zone'; position: absolute; left: 0.4rem; right: 0.4rem; bottom: 2.3rem; text-align: center; font-size: 0.68rem; font-weight: 800; color: #fff; background: var(--accent); border-radius: 4px; padding: 0.1rem 0; }
 .card.in-zone { box-shadow: 0 0 0 3px #ffd23f; }
+.hand-row { flex-wrap: wrap; row-gap: 0.5rem; }
+.hand-row > * { flex-shrink: 0; }

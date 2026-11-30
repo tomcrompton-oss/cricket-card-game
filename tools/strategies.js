@@ -283,7 +283,8 @@ function batterReply(game, inn, delivery, ctx, state) {
   if (turnOver) {
     // No hand: the batter's fixed slots, plus the piles that look best for the free ones.
     const fixed = slots.filter(Boolean);
-    const picks = piles.map((p) => p.id).sort((a, b) => avgEst[b] - avgEst[a]).slice(0, slots.length - fixed.length);
+    const order = piles.map((p) => p.id).sort((a, b) => avgEst[b] - avgEst[a]);
+    const picks = Array.from({ length: slots.length - fixed.length }, (_, i) => order[i % order.length]);
     known = [...fixed, ...picks];
   }
   // Unseen options: with three choices, one per shot type whose card isn't known

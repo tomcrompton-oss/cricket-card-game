@@ -791,7 +791,8 @@ test('four shots: hand batting with one swap per ball', () => {
   game.bat(0);
   if (game.pendingBatting) game.refillBatter(game.refillChoices()[0]);
   if (game.phase === 'bowl') {
-    game.bowl(0);
+    if (inn.bowlerHand.length) game.bowl(0);
+    else game.bowlBlind();
     assert.equal(game.canSwap(0), true, 'a new ball allows a new swap');
   }
 });
@@ -815,6 +816,36 @@ test('results: shot cards have no losing result - the bottom is a dot, used only
   assert.deepEqual([fourShots.contest({ delivery: d(3, 'W'), shot, options: o }).result, fourShots.contest({ delivery: d(3, 'W'), shot, options: o }).card], ['dot', 'shotLoss'], 'tie: a dot, batting card upside down');
   assert.equal(fourShots.contest({ delivery: d(4, 'W'), shot, options: o }).result, 'W', 'beaten: the delivery\'s result');
   assert.equal(fourShots.contest({ delivery: d(2, 'W'), shot, options: o }).result, 4, 'wins: its runs');
+});
+
+test('batting classes: 6 to 1 cards, dealt 2/4/1/1/2/1 per side', async () => {
+  const { classedDeck } = await import('../src/rulesets/four-shots.js');
+  const want = { star: 6, top: 5, battingAllrounder: 4, bowlingAllrounder: 3, bowler: 2, bunny: 1 };
+  for (const p of classedDeck()) assert.equal(p.bat, want[p.batClass], p.name);
+  const game = new Game({ ruleset: fourShots, seed: 9 });
+  for (const team of game.squads) {
+    const count = (c) => team.filter((p) => p.batClass === c).length;
+    assert.deepEqual(['star', 'top', 'battingAllrounder', 'bowlingAllrounder', 'bowler', 'bunny'].map(count), [2, 4, 1, 1, 2, 1]);
+  }
+});
+
+test('turn over: a star turns over six cards, a second from a pile once all four are turned', () => {
+  const game = new Game({ ruleset: fourShots, seed: 10, options: { format: 'innings' } });
+  const inn = game.current;
+  game.chooseBatter(inn.squad.findIndex((p) => p.batClass === 'star'));
+  game.chooseBowler(game.availableBowlers()[0]);
+  if (inn.bowlerHand.length) game.bowl(0);
+  else game.bowlBlind();
+  game.reveal(0);
+  assert.equal(game.canReveal(0), false, 'a different pile while some are untouched');
+  game.reveal(1);
+  game.reveal(2);
+  game.reveal(3);
+  assert.equal(game.canReveal(0), true, 'all four turned: a second card is allowed');
+  game.reveal(0);
+  game.reveal(3);
+  assert.equal(inn.revealed.length, 6);
+  assert.equal(game.canPlayRevealed(), true);
 });
 
 test('a new batter cannot be chosen while the other side still owes a card draw', () => {

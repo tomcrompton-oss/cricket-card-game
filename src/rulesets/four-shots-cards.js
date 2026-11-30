@@ -184,3 +184,22 @@ export function parseMods(text) {
   }
   return mods;
 }
+
+/**
+ * Batting classes: how many cards a player holds (or turns over) when batting,
+ * and how many of each class a side is dealt.
+ */
+export const BATTING_CLASSES = [
+  { id: 'star', name: 'Star batter', cards: 6, perSide: 2 },
+  { id: 'top', name: 'Top-order batter', cards: 5, perSide: 4 },
+  { id: 'battingAllrounder', name: 'Batting all-rounder', cards: 4, perSide: 1 },
+  { id: 'bowlingAllrounder', name: 'Bowling all-rounder', cards: 3, perSide: 1 },
+  { id: 'bowler', name: 'Bowler', cards: 2, perSide: 2 },
+  { id: 'bunny', name: 'Bunny', cards: 1, perSide: 1 },
+];
+
+/** Players-deck batters who are stars (the other batters are top-order). */
+export const STARS = ['J. Ashdown', 'R. Carrow', 'M. Denholm', 'T. Fairley', 'S. Garside', 'P. Hartwell'];
+
+/** Players-deck bowlers who are bunnies with the bat (the other bowlers are bowlers). */
+export const BUNNIES = ['M. Tetley', 'J. Wadsworth', 'C. Calloway', 'H. Duxbury'];

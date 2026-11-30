@@ -107,6 +107,12 @@ Either side:
   fielding cards are catches). Idea: a missed zone is a play-and-miss (dot)
   unless the ball hits the stumps; chances only when an in-zone shot is beaten.
 
+- **Batting classes** (star 6 cards down to bunny 1; turn over; isolated):
+  stars average ~25 (SR 126-189 depending on how much a wicket is worth),
+  top-order ~14, all-rounders 5-6, bowlers 2-3, bunnies 1-1.5. With a hand the
+  smart batter refills from the Defensive pile every time and blocks (SR ~16):
+  a weakness of the computer player's refill choice.
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.

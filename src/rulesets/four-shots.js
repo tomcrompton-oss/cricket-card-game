@@ -15,10 +15,11 @@
 //
 // Players, strengths and weaknesses, chances and fielding are the Squads rules.
 
-import squads, { battingMod, bowlingMod } from './squads.js';
+import squads, { battingMod, bowlingMod, playersDeck } from './squads.js';
+import { shuffle } from '../rng.js';
 import { contest, resolveContest, resultLabel } from './basic.js';
 import { STYLE } from './basic-cards.js';
-import { BOWLERS, BATTING_PILES, parseMods, parseZones, qualityName } from './four-shots-cards.js';
+import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, parseMods, parseZones, qualityName } from './four-shots-cards.js';
 
 const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
 const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
@@ -78,6 +79,23 @@ export function stumpsResult(length, line) {
 const OUT_OF_ZONE = -99;
 
 const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
+
+/** The batting class of a players-deck player. */
+function classOf(p) {
+  if (p.kind === 'batter') return STARS.includes(p.name) ? 'star' : 'top';
+  if (p.kind === 'bowler') return BUNNIES.includes(p.name) ? 'bunny' : 'bowler';
+  return p.roleName === 'Batting all-rounder' ? 'battingAllrounder' : 'bowlingAllrounder';
+}
+
+/** The players deck with batting classes: each player's batting score is their class's cards. */
+export function classedDeck() {
+  const deck = playersDeck();
+  const all = [...deck.batter, ...deck.allrounder, ...deck.bowler];
+  return all.map((p) => {
+    const cls = BATTING_CLASSES.find((c) => c.id === classOf(p));
+    return { ...p, batClass: cls.id, roleName: cls.name, bat: cls.cards };
+  });
+}
 
 export default {
   ...squads,
@@ -163,6 +181,14 @@ export default {
       pattern: '^\\s*-?\\d+(\\s*,\\s*-?\\d+){3}\\s*$',
     },
   ],
+
+  /** Deals each side its batting classes: 2 stars, 4 top-order, 1 + 1 all-rounders, 2 bowlers, 1 bunny. */
+  buildSquads(options, rng) {
+    const deck = classedDeck();
+    const piles = Object.fromEntries(BATTING_CLASSES.map((c) => [c.id, shuffle(deck.filter((p) => p.batClass === c.id), rng)]));
+    const deal = () => BATTING_CLASSES.flatMap((c) => piles[c.id].splice(0, c.perSide));
+    return [deal(), deal()];
+  },
 
   /** Hand or turn-over slots: one free pick per batting point, plus a "+1 card" strength's pile. */
   battingSlots(p, options = {}) {
@@ -273,12 +299,13 @@ export default {
       hand: `<b>Batting from a hand:</b> a player holds as many cards as their batting score. Before each ball they may
         ${options.swapPerBall ? 'throw away one card and draw a replacement from any pile, then' : ''} play a card; after the ball they draw a
         replacement from a pile of their choice.`,
-      turnOver: `<b>No batting hand:</b> after the delivery, the batter picks as many piles as their batting score and turns
-        over the top card of each (a "+1 card" strength adds one from that pile), then plays one; the rest are discarded.`,
+      turnOver: `<b>No batting hand:</b> after the delivery, the batter turns over as many cards as their batting class allows,
+        each from a different pile until all four piles have been turned, then any pile; they play one and the rest are discarded.`,
     }[options.battingStyle];
     return `
       <ol>
-        <li><b>Teams</b> as in Squads: 6 batters, 2 all-rounders, 3 bowlers each, dealt at random; choose each batter as they come in.</li>
+        <li><b>Teams:</b> each side is dealt ${BATTING_CLASSES.map((c) => `${c.perSide} ${c.name.toLowerCase()}${c.perSide > 1 ? 's' : ''} (${c.cards} card${c.cards === 1 ? '' : 's'})`).join(', ')}
+          at random; choose each batter as they come in. A player's batting class sets how many cards they hold or turn over.</li>
         <li><b>Bowling:</b> each bowler has a 24-card pack of their type (2 overs use 12). Every delivery has a <b>length</b>
           (short, good, full) and a <b>line</b> (off, middle, leg).
           ${options.deliveryFace === 'front' ? 'Delivery cards are two-faced: the bowler plays a card face up showing only its line and length; it is turned over to show its quality (e.g. "Late outswinger 4") and result once the batter has chosen their shot.' : ''}</li>

@@ -42,8 +42,14 @@ if (!ruleset?.buildSquads) {
   process.exit(1);
 }
 
-const KINDS = ['batter', 'allrounder', 'bowler'];
-const NAMES = { batter: 'Batters', allrounder: 'All-rounders', bowler: 'Bowlers' };
+// Group by batting class when the ruleset has them (Four shots), otherwise by kind.
+const probe = new Game({ ruleset, seed: 'probe', options: { ...options } });
+const classed = probe.squads[0].some((p) => p.batClass);
+const KINDS = classed ? [...new Set(probe.squads.flat().map((p) => p.batClass))] : ['batter', 'allrounder', 'bowler'];
+const NAMES = classed
+  ? Object.fromEntries(probe.squads.flat().map((p) => [p.batClass, p.roleName]))
+  : { batter: 'Batters', allrounder: 'All-rounders', bowler: 'Bowlers' };
+const keyOf = (p) => (classed ? p.batClass : p.kind);
 const batting = Object.fromEntries(KINDS.map((k) => [k, { innings: 0, outs: 0, runs: 0, balls: 0, fours: 0, sixes: 0 }]));
 const bowling = {};
 const shots = {}; // by shot type: played, runs, wickets
@@ -67,7 +73,7 @@ for (const kind of KINDS) {
     });
     resolved = game.options;
     const inn = game.current;
-    const candidates = inn.squad.map((p, i) => [p, i]).filter(([p]) => p.kind === kind);
+    const candidates = inn.squad.map((p, i) => [p, i]).filter(([p]) => keyOf(p) === kind);
     const [, who] = candidates[Math.floor(game.rng() * candidates.length)];
     let guard = 0;
     while (inn.wickets < 1 && inn.balls < MAX_BALLS && game.phase !== 'inningsOver' && game.phase !== 'gameOver') {
@@ -106,18 +112,19 @@ for (const kind of KINDS) {
 const fmt = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : '-');
 console.log(`\n${ruleset.name}: ${trials} innings per role, batter=${batter.name}, bowler=${bowler.name}`);
 console.log(`  options: battingStyle=${resolved.battingStyle}, scoring=${resolved.scoring || 'cards'}, swapPerBall=${resolved.swapPerBall}`);
-console.log('  batting       average  strike rate  balls/innings  4s/inn  6s/inn');
+console.log(`  batting${' '.repeat(15)}average  strike rate  balls/innings  4s/inn  6s/inn`);
 for (const k of KINDS) {
   const r = batting[k];
   console.log(
-    `  ${NAMES[k].padEnd(13)} ${fmt(r.runs / Math.max(1, r.outs)).padStart(7)}  ${fmt((100 * r.runs) / r.balls, 0).padStart(11)}  ${fmt(r.balls / r.innings).padStart(13)}  ${fmt(r.fours / r.innings).padStart(6)}  ${fmt(r.sixes / r.innings).padStart(6)}`,
+    `  ${NAMES[k].padEnd(21)} ${fmt(r.runs / Math.max(1, r.outs)).padStart(7)}  ${fmt((100 * r.runs) / r.balls, 0).padStart(11)}  ${fmt(r.balls / r.innings).padStart(13)}  ${fmt(r.fours / r.innings).padStart(6)}  ${fmt(r.sixes / r.innings).padStart(6)}`,
   );
 }
 console.log('  bowling       average  economy  strike rate (balls per wicket)');
+const BOWL_NAMES = { bowler: 'Bowlers', allrounder: 'All-rounders' };
 for (const k of ['bowler', 'allrounder']) {
   const w = bowling[k];
   if (!w) continue;
-  console.log(`  ${NAMES[k].padEnd(13)} ${fmt(w.runs / w.wickets).padStart(7)}  ${fmt((6 * w.runs) / w.balls).padStart(7)}  ${fmt(w.balls / w.wickets).padStart(5)}`);
+  console.log(`  ${BOWL_NAMES[k].padEnd(13)} ${fmt(w.runs / w.wickets).padStart(7)}  ${fmt((6 * w.runs) / w.balls).padStart(7)}  ${fmt(w.balls / w.wickets).padStart(5)}`);
 }
 const total = Object.values(shots).reduce((a, x) => a + x.played, 0);
 console.log('  shots played  share  runs/ball  out %  won %');

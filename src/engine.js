@@ -640,7 +640,11 @@ export class Game {
     const pile = inn.battingPiles[pileIndex];
     const slots = this.revealSlots(inn);
     if (!pile || pile.deck.size === 0) return false;
-    return !inn.revealed.some((c) => c.pile === pile.id && slots[c.slot] === null);
+    // Each pick takes a different pile, until every pile has been turned once
+    // this ball (batters with more picks than piles then take a second card).
+    const used = inn.revealed.filter((c) => slots[c.slot] === null).map((c) => c.pile);
+    if (!used.includes(pile.id)) return true;
+    return !inn.battingPiles.some((p) => p.deck.size > 0 && !used.includes(p.id));
   }
 
   /** The batter turns over the top card of a pile they picked. */
