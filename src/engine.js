@@ -81,6 +81,12 @@ export const BOWLER_OPTIONS = [
 /** Extra options used when a ruleset has separate batting piles. */
 export const EYE_OPTIONS = [
   {
+    key: 'pileCaps',
+    label: 'A batter holds (or turns over) at most 1 card of each shot type, plus one per forced card of that type',
+    type: 'boolean',
+    default: false,
+  },
+  {
     key: 'swapPerBall',
     label: 'Batting from a hand: before each ball the batter may throw away one card and draw a replacement',
     type: 'boolean',
@@ -640,6 +646,9 @@ export class Game {
     const pile = inn.battingPiles[pileIndex];
     const slots = this.revealSlots(inn);
     if (!pile || pile.deck.size === 0) return false;
+    if (this.options.pileCaps) {
+      return inn.revealed.filter((c) => c.pile === pile.id).length < this.pileCap(inn, pile.id);
+    }
     // Each pick takes a different pile, until every pile has been turned once
     // this ball (batters with more picks than piles then take a second card).
     const used = inn.revealed.filter((c) => slots[c.slot] === null).map((c) => c.pile);
@@ -712,7 +721,11 @@ export class Game {
     const inn = this.current;
     const card = inn.batterHand[index];
     const fixed = card && inn.slots && card.slot != null ? inn.slots[card.slot] : null;
-    return inn.battingPiles.filter((p) => p.deck.size > 0 && (!fixed || p.id === fixed)).map((p) => p.index);
+    const count = (id) => inn.batterHand.filter((c, i) => i !== index && c.pile === id).length;
+    return inn.battingPiles
+      .filter((p) => p.deck.size > 0 && (!fixed || p.id === fixed))
+      .filter((p) => fixed || !this.options.pileCaps || !inn.slots || count(p.id) < this.pileCap(inn, p.id))
+      .map((p) => p.index);
   }
 
   /** The batter throws away a hand card and draws a replacement (once per ball). */
@@ -826,9 +839,19 @@ export class Game {
     return this.allowedRefillPiles(inn).map((p) => p.index);
   }
 
+  /** (pileCaps) Most cards of a shot type the batter may hold or turn over: 1, plus their forced slots of it. */
+  pileCap(inn, pileId) {
+    const slots = (this.options.battingStyle === 'turnOver' ? this.revealSlots(inn) : inn.slots) || [];
+    return 1 + slots.filter((x) => x === pileId).length;
+  }
+
   /** Piles a batter may draw a chosen card from: with three choices, only types they don't hold. */
   allowedRefillPiles(inn) {
-    const piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+    let piles = inn.battingPiles.filter((p) => p.deck.size > 0);
+    if (this.options.pileCaps && inn.slots) {
+      const capped = piles.filter((p) => inn.batterHand.filter((c) => c.pile === p.id).length < this.pileCap(inn, p.id));
+      if (capped.length) piles = capped;
+    }
     if (!this.options.threeChoices) return piles;
     const fresh = piles.filter((p) => !inn.batterHand.some((c) => c.pile === p.id));
     return fresh.length ? fresh : piles;

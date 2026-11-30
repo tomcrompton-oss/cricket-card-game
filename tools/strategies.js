@@ -235,13 +235,25 @@ function smartSettle(game, ctx) {
     });
     return { type: 'discard', index: worst };
   }
+  // Draw the card that most improves the hand: for a spread of deliveries the
+  // batter might face, how much better is the best answer with this card added?
+  const ds = spread(deliveries, 60);
+  const handBest = ds.map((d) => Math.max(-Infinity, ...inn.batterHand.map((c) => shotValue(c, d, ctx))));
   let best = null;
   for (const i of game.refillChoices()) {
-    const cards = allCards(inn.battingPiles[i].deck);
-    const v = cards.reduce((a, c) => a + averageValue(c, deliveries, ctx), 0) / cards.length;
+    const cards = spread(allCards(inn.battingPiles[i].deck), 15);
+    let total = 0;
+    for (const c of cards) ds.forEach((d, k) => (total += Math.max(handBest[k], shotValue(c, d, ctx))));
+    const v = total / (cards.length * ds.length);
     if (!best || v > best.v) best = { v, pile: i };
   }
   return { type: 'refill', pile: best.pile };
+}
+
+/** Up to n items spread evenly through a list (a cheap, repeatable sample). */
+function spread(list, n) {
+  if (list.length <= n) return list;
+  return Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]);
 }
 
 // ------------------------------------------------------- smart bowler ----

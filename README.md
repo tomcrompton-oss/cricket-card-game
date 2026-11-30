@@ -98,6 +98,10 @@ Squads, plus:
 - **Batting classes:** star batter (6 cards), top-order batter (5), batting
   all-rounder (4), bowling all-rounder (3), bowler (2) and bunny (1). Each side
   is dealt 2 stars, 4 top-order, one of each all-rounder, 2 bowlers and a bunny.
+- **Hand makeups:** each player has forced shot types plus free cards, e.g.
+  "defensive, controlled +2" (4 cards, always one Defensive and one Controlled).
+  A batter holds (or turns over) at most 1 card of each type, plus one more per
+  forced card of that type. A bunny may have just "slog".
 
 - **Four batting piles:** Defensive (leaves and blocks), Controlled (drop and
   run, nudges, glances), Attacking (drives, cuts, pulls) and Slog (lofts, hooks,

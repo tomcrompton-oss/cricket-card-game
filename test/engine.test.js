@@ -784,8 +784,9 @@ test('four shots: hand batting with one swap per ball', () => {
   game.chooseBowler(game.availableBowlers()[0]);
   game.bowl(0);
   assert.equal(game.canSwap(0), true);
-  const fresh = game.swapCard(0, 3);
-  assert.equal(fresh.pile, 'slog');
+  const to = game.swapPiles(0)[0];
+  const fresh = game.swapCard(0, to);
+  assert.equal(fresh.pile, inn.battingPiles[to].id);
   assert.ok(inn.batterHand.includes(fresh));
   assert.equal(game.canSwap(0), false, 'once per ball');
   game.bat(0);
@@ -829,23 +830,41 @@ test('batting classes: 6 to 1 cards, dealt 2/4/1/1/2/1 per side', async () => {
   }
 });
 
-test('turn over: a star turns over six cards, a second from a pile once all four are turned', () => {
+test('makeups: forced types plus free cards; at most 1 of each type plus forced ones (turn over)', () => {
   const game = new Game({ ruleset: fourShots, seed: 10, options: { format: 'innings' } });
   const inn = game.current;
-  game.chooseBatter(inn.squad.findIndex((p) => p.batClass === 'star'));
+  const idx = inn.squad.findIndex((p) => p.batClass === 'star');
+  const star = inn.squad[idx];
+  game.chooseBatter(idx);
   game.chooseBowler(game.availableBowlers()[0]);
   if (inn.bowlerHand.length) game.bowl(0);
   else game.bowlBlind();
-  game.reveal(0);
-  assert.equal(game.canReveal(0), false, 'a different pile while some are untouched');
-  game.reveal(1);
-  game.reveal(2);
-  game.reveal(3);
-  assert.equal(game.canReveal(0), true, 'all four turned: a second card is allowed');
-  game.reveal(0);
-  game.reveal(3);
+  assert.deepEqual(inn.revealed.map((c) => c.pile).sort(), [...star.makeup.forced].sort(), 'forced types turned over automatically');
+  let guard = 0;
+  while (game.picksLeft() > 0 && guard++ < 10) game.reveal(inn.battingPiles.findIndex((_, i) => game.canReveal(i)));
   assert.equal(inn.revealed.length, 6);
-  assert.equal(game.canPlayRevealed(), true);
+  for (const p of inn.battingPiles) {
+    const cap = 1 + star.makeup.forced.filter((x) => x === p.id).length;
+    assert.ok(inn.revealed.filter((c) => c.pile === p.id).length <= cap, `${p.id} within its cap`);
+  }
+});
+
+test('makeups: a bunny who can only slog holds just a slog; caps limit drawing (hand)', () => {
+  const game = new Game({ ruleset: fourShots, seed: 11, options: { format: 'innings', battingStyle: 'hand' } });
+  const inn = game.current;
+  const bunny = inn.squad.findIndex((p) => p.batClass === 'bunny');
+  game.chooseBatter(bunny);
+  const forced = inn.squad[bunny].makeup.forced;
+  assert.deepEqual(inn.batterHand.map((c) => c.pile), forced, 'dealt the forced card, nothing to choose');
+  assert.equal(game.pendingBatting, null);
+
+  const g2 = new Game({ ruleset: fourShots, seed: 12, options: { format: 'innings', battingStyle: 'hand' } });
+  const i2 = g2.current;
+  const ar = i2.squad.findIndex((p) => p.makeupText === '+3' || p.makeupText === '+4');
+  if (ar < 0) return;
+  g2.chooseBatter(ar);
+  g2.refillBatter(0);
+  assert.ok(!g2.refillChoices().includes(0), 'only one card of a type with no forced card');
 });
 
 test('a new batter cannot be chosen while the other side still owes a card draw', () => {

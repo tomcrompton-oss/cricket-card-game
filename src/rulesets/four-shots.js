@@ -19,7 +19,7 @@ import squads, { battingMod, bowlingMod, playersDeck } from './squads.js';
 import { shuffle } from '../rng.js';
 import { contest, resolveContest, resultLabel } from './basic.js';
 import { STYLE } from './basic-cards.js';
-import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, parseMods, parseZones, qualityName } from './four-shots-cards.js';
+import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, MAKEUPS, parseMakeup, parseMods, parseZones, qualityName } from './four-shots-cards.js';
 
 const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
 const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
@@ -91,9 +91,14 @@ function classOf(p) {
 export function classedDeck() {
   const deck = playersDeck();
   const all = [...deck.batter, ...deck.allrounder, ...deck.bowler];
+  const seen = {};
   return all.map((p) => {
     const cls = BATTING_CLASSES.find((c) => c.id === classOf(p));
-    return { ...p, batClass: cls.id, roleName: cls.name, bat: cls.cards };
+    const list = MAKEUPS[cls.id];
+    const n = (seen[cls.id] = (seen[cls.id] ?? -1) + 1);
+    const makeupText = list[n % list.length];
+    const makeup = parseMakeup(makeupText);
+    return { ...p, batClass: cls.id, roleName: cls.name, bat: makeup.forced.length + makeup.free, makeup, makeupText };
   });
 }
 
@@ -117,6 +122,8 @@ export default {
     traits: false,
     deliveryResults: 'stumps',
     shotLoss: 'dot',
+    makeups: true,
+    pileCaps: true,
   },
   hideOptions: [...squads.hideOptions, 'threeChoices'],
 
@@ -133,6 +140,12 @@ export default {
       ],
     },
     { key: 'traits', label: "Players' strengths and weaknesses", type: 'boolean', default: false },
+    {
+      key: 'makeups',
+      label: "Hand makeups: each player's forced shot types plus free cards (e.g. 'defensive, controlled +2')",
+      type: 'boolean',
+      default: true,
+    },
     {
       key: 'deliveryResults',
       label: "A delivery's result (if it wins)",
@@ -192,6 +205,8 @@ export default {
 
   /** Hand or turn-over slots: one free pick per batting point, plus a "+1 card" strength's pile. */
   battingSlots(p, options = {}) {
+    // Hand makeup: forced shot types (fixed slots) then free cards.
+    if (p.makeup && options.makeups !== false) return [...p.makeup.forced, ...Array(p.makeup.free).fill(null)];
     const base = Array(p.bat).fill(null);
     return p.strength.extra && options.traits !== false ? [...base, p.strength.extra] : base;
   },

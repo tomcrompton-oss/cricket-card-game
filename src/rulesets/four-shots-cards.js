@@ -203,3 +203,29 @@ export const STARS = ['J. Ashdown', 'R. Carrow', 'M. Denholm', 'T. Fairley', 'S.
 
 /** Players-deck bowlers who are bunnies with the bat (the other bowlers are bowlers). */
 export const BUNNIES = ['M. Tetley', 'J. Wadsworth', 'C. Calloway', 'H. Duxbury'];
+
+/**
+ * Hand makeups by batting class: forced shot types, then "+N" free cards.
+ * e.g. 'defensive, controlled +2' = 4 cards, always one Defensive and one
+ * Controlled, plus any 2. A player may hold at most 1 card of each type, plus
+ * one more for each forced card of that type. Players in a class are given
+ * these makeups in turn (players-deck order).
+ */
+export const MAKEUPS = {
+  star: ['attacking, controlled +4', 'attacking, slog +4', 'controlled, defensive +4'],
+  top: ['defensive +4', 'controlled +4', 'attacking +4', '+4 defensive'],
+  battingAllrounder: ['+4', 'controlled +3', 'attacking +3', 'defensive +3'],
+  bowlingAllrounder: ['+3', 'defensive +2', 'slog +2', 'controlled +2'],
+  bowler: ['+2', 'defensive +1', 'slog +1'],
+  bunny: ['slog', 'defensive', 'slog', 'attacking'],
+};
+
+/** Parses 'defensive, controlled +2' into { forced: ['defensive', 'controlled'], free: 2 }. */
+export function parseMakeup(text) {
+  const free = Number((String(text).match(/\+(\d+)/) || [])[1] || 0);
+  const forced = String(text)
+    .replace(/\+\d+/, '')
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  return { forced, free };
+}

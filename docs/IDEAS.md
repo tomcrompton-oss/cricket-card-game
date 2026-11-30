@@ -113,6 +113,13 @@ Either side:
   smart batter refills from the Defensive pile every time and blocks (SR ~16):
   a weakness of the computer player's refill choice.
 
+- **Hand makeups + caps** (isolated, wicket = 8 runs; star / top / bat AR /
+  bowl AR / bowler / bunny averages): hand 11.7 / 8.9 / 6.1 / 4.3 / 2.1 / 1.1;
+  hand + blind card 11.9 / 9.3 / 7.8 / 5.2 / 3.3 / 2.2; hand + swap 24.1 / 19.9 /
+  13.8 / 10.2 / 6.1 / 1.9 (SR 177 down to 73); turn over 16.8 / 11.8 / 7.7 /
+  5.3 / 3.0 / 1.0. The smart batter now refills with the card that most improves
+  its best answer across deliveries (it used to always take Defensive).
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.
