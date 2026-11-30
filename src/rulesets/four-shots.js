@@ -19,7 +19,7 @@ import squads, { battingMod, bowlingMod, playersDeck } from './squads.js';
 import { shuffle } from '../rng.js';
 import { contest, resolveContest, resultLabel } from './basic.js';
 import { STYLE } from './basic-cards.js';
-import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, MAKEUPS, parseMakeup, parseMods, parseZones, qualityName } from './four-shots-cards.js';
+import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, MAKEUPS, TWO_TYPES, TWO_TYPE_OF, twoTypePack, parseMakeup, parseMods, parseZones, qualityName } from './four-shots-cards.js';
 
 const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
 const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
@@ -129,6 +129,7 @@ export default {
     shotLoss: 'dot',
     makeups: true,
     pileCaps: true,
+    bowlingTypes: 'two',
   },
   hideOptions: [...squads.hideOptions, 'threeChoices'],
 
@@ -145,6 +146,16 @@ export default {
       ],
     },
     { key: 'traits', label: "Players' strengths and weaknesses", type: 'boolean', default: false },
+    {
+      key: 'bowlingTypes',
+      label: 'Bowling types',
+      type: 'select',
+      default: 'two',
+      choices: [
+        { value: 'two', label: 'Fast and Slow (60-card packs)' },
+        { value: 'five', label: 'Pace, Swing, Seam, Off Spinner, Leg Spinner (24 or 48-card packs)' },
+      ],
+    },
     {
       key: 'packSize',
       label: "Cards in each bowler's pack (24 suits 2-over spells; 48 for 4 overs in T20)",
@@ -256,7 +267,9 @@ export default {
     return squad
       .filter((p) => p.bowlType)
       .map((p) => {
-        const type = TYPES[p.bowlType];
+        const two = options.bowlingTypes !== 'five';
+        const type = two ? TWO_TYPES.find((t) => t.id === TWO_TYPE_OF[p.bowlType]) : TYPES[p.bowlType];
+        const rows = two ? twoTypePack(type, stumpsResult) : packOf(type.cards, options.packSize);
         return {
           id: p.id,
           name: p.name,
@@ -265,7 +278,7 @@ export default {
           handSize: p.bowl,
           player: p,
           text: `${type.name} · hand of ${p.bowl}${options.traits !== false ? ` · ${p.strength.text}, ${p.weakness.text}` : ''}`,
-          cards: packOf(type.cards, options.packSize).map(([name, score, printed, length, line]) => {
+          cards: rows.map(([name, score, printed, length, line]) => {
             const result = options.deliveryResults === 'printed' ? printed : stumpsResult(length, line);
             return {
             name: qualityName(name, score, type.id),
@@ -275,7 +288,7 @@ export default {
             result,
             length,
             line,
-            style: STYLE[type.id],
+            style: STYLE[type.id] || (type.id === 'slow' ? 'spin' : 'pace'),
             type: type.id,
             corner: resultLabel(result),
             text: `${LENGTH_NAMES[length]} · ${LINE_NAMES[line]}`,

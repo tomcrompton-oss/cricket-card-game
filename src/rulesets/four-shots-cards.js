@@ -165,7 +165,9 @@ export const BATTING_PILES = [
  */
 const ADJECTIVES = { 1: 'Loose', 2: 'Steady', 3: 'Testing', 4: 'Sharp', 5: 'Unplayable' };
 export function qualityName(name, score, type) {
-  const adj = score === 4 && type !== 'pace' ? 'Late' : ADJECTIVES[score] || 'Testing';
+  let adj = ADJECTIVES[score] || 'Testing';
+  if (score === 4 && type === 'slow') adj = 'Clever';
+  else if (score === 4 && !['pace', 'fast'].includes(type)) adj = 'Late';
   return `${adj} ${name.toLowerCase()}`;
 }
 
@@ -228,4 +230,86 @@ export function parseMakeup(text) {
     .split(/[\s,]+/)
     .filter(Boolean);
   return { forced, free };
+}
+
+/**
+ * Two bowling types, 60 cards each, built zone by zone. For each zone
+ * (length-line), the number of cards at each score 1-5. A card's result
+ * comes from its line and length (wicket if it would hit the stumps).
+ *
+ * Fast: more full and short balls, more on off stump, scores spread wide
+ *   (more 1s and 5s): dangerous but sometimes loose.
+ * Slow: mostly good length, more at the stumps, scores bunched at 2-4
+ *   (accurate, few unplayable balls), short balls are long hops.
+ */
+export const TWO_TYPES = [
+  {
+    id: 'fast',
+    name: 'Fast',
+    color: '#c0392b',
+    zones: {
+      'full-off': [2, 1, 2, 1, 1],
+      'full-middle': [2, 1, 1, 2, 1],
+      'full-leg': [2, 1, 0, 1, 0],
+      'good-off': [0, 2, 3, 3, 2],
+      'good-middle': [0, 2, 2, 3, 1],
+      'good-leg': [1, 2, 2, 1, 0],
+      'short-off': [2, 2, 2, 2, 1],
+      'short-middle': [0, 1, 1, 2, 1],
+      'short-leg': [2, 1, 1, 0, 0],
+    },
+    names: {
+      'full-off': 'Outswinger',
+      'full-middle': 'Yorker',
+      'full-leg': 'Inswinger',
+      'good-off': 'Good Length',
+      'good-middle': 'Off-Cutter',
+      'good-leg': 'Leg-Cutter',
+      'short-off': 'Back of a Length',
+      'short-middle': 'Bouncer',
+      'short-leg': 'Short',
+    },
+  },
+  {
+    id: 'slow',
+    name: 'Slow',
+    color: '#7d3c98',
+    zones: {
+      'full-off': [1, 2, 2, 1, 0],
+      'full-middle': [1, 2, 3, 1, 0],
+      'full-leg': [1, 2, 2, 0, 0],
+      'good-off': [0, 2, 5, 4, 0],
+      'good-middle': [0, 3, 6, 4, 0],
+      'good-leg': [0, 2, 4, 3, 0],
+      'short-off': [2, 1, 0, 0, 0],
+      'short-middle': [2, 1, 1, 0, 0],
+      'short-leg': [2, 0, 0, 0, 0],
+    },
+    names: {
+      'full-off': 'Flighted',
+      'full-middle': 'Arm Ball',
+      'full-leg': 'Drifter',
+      'good-off': 'Leg Break',
+      'good-middle': 'Off Break',
+      'good-leg': 'Googly',
+      'short-off': 'Long Hop',
+      'short-middle': 'Quicker One',
+      'short-leg': 'Drag-Down',
+    },
+  },
+];
+
+/** Players' bowling types in the two-type game. */
+export const TWO_TYPE_OF = { pace: 'fast', swing: 'fast', seam: 'fast', offspin: 'slow', legspin: 'slow' };
+
+/** A two-type pack as card rows: [name, score, result, length, line]. */
+export function twoTypePack(type, resultOf) {
+  const rows = [];
+  for (const [zone, counts] of Object.entries(type.zones)) {
+    const [length, line] = zone.split('-');
+    counts.forEach((n, i) => {
+      for (let k = 0; k < n; k++) rows.push([type.names[zone], i + 1, resultOf(length, line), length, line]);
+    });
+  }
+  return rows;
 }

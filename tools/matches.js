@@ -77,6 +77,7 @@ function newStats() {
   decided: 0,
   resolved: null,
   phases: [0, 1, 2].map(() => ({ runs: 0, wickets: 0, balls: 0 })), // powerplay, middle, death
+  byType: {}, // bowling type -> { runs, wickets, balls }
   };
 }
 
@@ -101,6 +102,10 @@ function play(stats, g) {
   for (const inn of game.innings) {
     let legal = 0;
     for (const b of inn.log) {
+      const ty = (stats.byType[b.delivery.type || 'other'] ||= { runs: 0, wickets: 0, balls: 0 });
+      ty.runs += b.outcome.runs;
+      ty.wickets += b.outcome.wicket ? 1 : 0;
+      ty.balls += b.legal ? 1 : 0;
       const ph = stats.phases[phaseOf(Math.floor(legal / 6))];
       ph.runs += b.outcome.runs;
       ph.wickets += b.outcome.wicket ? 1 : 0;
@@ -136,6 +141,12 @@ function merge(a, b) {
   a.innings[0].push(...b.innings[0]);
   a.innings[1].push(...b.innings[1]);
   a.resolved ||= b.resolved;
+  for (const [k, v] of Object.entries(b.byType)) {
+    const t = (a.byType[k] ||= { runs: 0, wickets: 0, balls: 0 });
+    t.runs += v.runs;
+    t.wickets += v.wickets;
+    t.balls += v.balls;
+  }
   a.phases.forEach((p, i) => {
     p.runs += b.phases[i].runs;
     p.wickets += b.phases[i].wickets;
@@ -203,4 +214,9 @@ console.log(
       .join(' · ')}`,
   );
 }
+console.log(
+  `  bowling by type: ${Object.entries(stats.byType)
+    .map(([k, t]) => `${k} ${fmt((6 * t.runs) / t.balls)} rpo, avg ${fmt(t.runs / t.wickets)}, ${fmt(t.balls / t.wickets)} b/w (${pct(t.balls, Object.values(stats.byType).reduce((a, x) => a + x.balls, 0))} of balls)`)
+    .join(' · ')}`,
+);
 console.log(`  the more aggressive team won ${pct(stats.aggressiveWins, stats.decided)} of decided matches`);

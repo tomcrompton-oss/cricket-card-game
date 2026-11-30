@@ -701,7 +701,7 @@ test('four shots: two-faced delivery cards (front: line and length; back: qualit
   for (const b of game.innings[0].bowlers) {
     for (const c of b.deck.drawPile) {
       assert.match(c.front, /^(Full|Good length|Short) · (Off|Middle|Leg)$/);
-      assert.match(c.name, /^(Loose|Steady|Testing|Sharp|Late|Unplayable) /);
+      assert.match(c.name, /^(Loose|Steady|Testing|Sharp|Late|Clever|Unplayable) /);
       assert.ok(c.base && c.score >= 1 && ['W', 'chance', 'dot'].includes(c.result));
     }
   }
@@ -873,10 +873,25 @@ test('bowling packs: 48 cards is the 24-card pack twice (same mix)', () => {
     for (const x of g.innings[0].bowlers[0].deck.drawPile) c[`${x.name}|${x.length}|${x.line}|${x.result}`] = (c[`${x.name}|${x.length}|${x.line}|${x.result}`] || 0) + 1;
     return c;
   };
-  const a = count(new Game({ ruleset: fourShots, seed: 1 }));
-  const b = count(new Game({ ruleset: fourShots, seed: 1, options: { packSize: '48' } }));
+  const a = count(new Game({ ruleset: fourShots, seed: 1, options: { bowlingTypes: 'five' } }));
+  const b = count(new Game({ ruleset: fourShots, seed: 1, options: { bowlingTypes: 'five', packSize: '48' } }));
   assert.deepEqual(Object.keys(b).sort(), Object.keys(a).sort());
   for (const k of Object.keys(a)) assert.equal(b[k], 2 * a[k]);
+});
+
+test('two bowling types: Fast and Slow, 60 cards each, results from line and length', async () => {
+  const { TWO_TYPES } = await import('../src/rulesets/four-shots-cards.js');
+  for (const t of TWO_TYPES) {
+    const total = Object.values(t.zones).flat().reduce((a, b) => a + b, 0);
+    assert.equal(total, 60, t.name);
+    assert.equal(Object.keys(t.zones).length, 9, `${t.name}: all nine zones`);
+  }
+  const game = new Game({ ruleset: fourShots, seed: 13 });
+  for (const b of game.innings[0].bowlers) {
+    assert.ok(['Fast', 'Slow'].includes(b.typeName));
+    assert.equal(b.deck.size, 60);
+    for (const c of b.deck.drawPile) assert.equal(c.result, stumpsResult(c.length, c.line));
+  }
 });
 
 test('a new batter cannot be chosen while the other side still owes a card draw', () => {
