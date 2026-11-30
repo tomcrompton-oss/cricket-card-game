@@ -100,6 +100,13 @@ Either side:
   batter's turned-over cards covers the ball, so the shot loses automatically,
   and a third of deliveries are wicket cards.
 
+- **Stumps results + dot-only shot bottoms** (zones, isolated): batters still
+  average about 4 (strike rate 84-107 turn over; 18-133 hand). Batters win only
+  ~40% of balls (a third of balls no turned-over card covers the ball), and a
+  beaten shot is out ~58% of the time (27% of deliveries hit the stumps; 5 of 12
+  fielding cards are catches). Idea: a missed zone is a play-and-miss (dot)
+  unless the ball hits the stumps; chances only when an in-zone shot is beaten.
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.

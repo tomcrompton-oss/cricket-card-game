@@ -148,9 +148,9 @@ function averageValue(shot, deliveries, ctx) {
  * the deliveries still to come, and throws away its weakest card.
  */
 export function smartBatter(game, { wicketValue = 6, blindChance = 0.2 } = {}) {
-  if (game.phase === 'chooseBatter') return smartChooseBatter(game);
   const ctx = context(game, wicketValue);
   if (game.pendingBatting) return smartSettle(game, ctx);
+  if (game.phase === 'chooseBatter') return smartChooseBatter(game);
   const delivery = game.options.bowlerCardVisible ? game.pendingDelivery : null;
   if (!delivery || delivery.score == null) return randomBatter(game, { blindChance });
   const inn = game.current;

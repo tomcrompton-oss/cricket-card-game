@@ -6,7 +6,7 @@ import { BOWLERS, BATTING_PILES, FIELDING } from '../src/rulesets/basic-cards.js
 import { RULESETS } from '../src/rulesets/index.js';
 import squads, { battingMod, bowlingMod, playersDeck } from '../src/rulesets/squads.js';
 import { TRAITS } from '../src/rulesets/squads-cards.js';
-import fourShots, { shotMod, typeMod, inZone } from '../src/rulesets/four-shots.js';
+import fourShots, { shotMod, typeMod, inZone, stumpsResult } from '../src/rulesets/four-shots.js';
 import { BOWLERS as FS_BOWLERS, BATTING_PILES as FS_PILES, parseMods, parseZones } from '../src/rulesets/four-shots-cards.js';
 
 // Most Basic-game and Squads tests below cover batting hands; the turn-over
@@ -794,6 +794,34 @@ test('four shots: hand batting with one swap per ball', () => {
     game.bowl(0);
     assert.equal(game.canSwap(0), true, 'a new ball allows a new swap');
   }
+});
+
+test('results: only deliveries hitting the stumps are wickets; the rest are chances', () => {
+  assert.equal(stumpsResult('full', 'middle'), 'W');
+  assert.equal(stumpsResult('good', 'middle'), 'W');
+  assert.equal(stumpsResult('short', 'middle'), 'chance');
+  assert.equal(stumpsResult('good', 'off'), 'chance');
+  assert.equal(stumpsResult('full', 'leg'), 'chance');
+  const game = new Game({ ruleset: fourShots, seed: 7 });
+  for (const b of game.innings[0].bowlers) for (const c of b.deck.drawPile) assert.equal(c.result, stumpsResult(c.length, c.line));
+});
+
+test('results: shot cards have no losing result - the bottom is a dot, used only for ties', () => {
+  const game = new Game({ ruleset: fourShots, seed: 8 });
+  for (const p of game.innings[0].battingPiles) for (const c of p.deck.drawPile) assert.equal(c.lose, 'dot');
+  const o = game.options;
+  const shot = { name: 'Drive', score: 3, win: 4, lose: 'dot', pile: 'attacking', zones: ['full-off', 'full-middle'] };
+  const d = (score, result) => ({ name: 'x', score, result, length: 'full', line: 'middle' });
+  assert.deepEqual([fourShots.contest({ delivery: d(3, 'W'), shot, options: o }).result, fourShots.contest({ delivery: d(3, 'W'), shot, options: o }).card], ['dot', 'shotLoss'], 'tie: a dot, batting card upside down');
+  assert.equal(fourShots.contest({ delivery: d(4, 'W'), shot, options: o }).result, 'W', 'beaten: the delivery\'s result');
+  assert.equal(fourShots.contest({ delivery: d(2, 'W'), shot, options: o }).result, 4, 'wins: its runs');
+});
+
+test('a new batter cannot be chosen while the other side still owes a card draw', () => {
+  const game = new Game({ ruleset: fourShots, seed: 0, options: { battingStyle: 'hand' } });
+  game.pendingBatting = { innings: 1, refill: 1, discard: 0, slots: [0] };
+  assert.equal(game.phase, 'chooseBatter');
+  assert.throws(() => game.chooseBatter(0), /finish choosing/);
 });
 
 test('four shots: every batting form plays full games with smart players', async () => {

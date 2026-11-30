@@ -334,6 +334,7 @@ export class Game {
    */
   chooseBatter(index) {
     if (this.phase !== 'chooseBatter') throw new Error(`Cannot choose a batter during phase "${this.phase}"`);
+    if (this.pendingBatting) throw new Error('The batting player must finish choosing their cards first');
     const inn = this.current;
     if (!this.availableBatters().includes(index)) throw new Error(`Player ${index} cannot bat now`);
     const player = inn.squad[index];

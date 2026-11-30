@@ -105,6 +105,10 @@ Squads, plus:
   scores in its zones; outside them it loses automatically. (A setting switches
   back to the older model, where shots are +1 or -1 against some lines and
   lengths.) Players' strengths and weaknesses are off by default (a setting).
+- **Results from line and length:** a delivery that wins is a **wicket** if it
+  would hit the stumps (full or good length on a middle line), otherwise a
+  **chance** (draw a fielding card). Shot cards have no losing result: their
+  bottom corner is always a dot ball, used only for ties. (Both are settings.)
 - **24-card bowling packs** (each delivery twice, on different lines).
 - **Two-faced delivery cards:** the bowler plays a card face up showing only
   its line and length (and bowler type); it is turned over to show its quality,

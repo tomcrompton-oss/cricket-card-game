@@ -69,6 +69,11 @@ function mods({ delivery, shot, batter, bowler, options }) {
   };
 }
 
+/** A delivery hitting the stumps - full or good length on a middle line - is a wicket; anything else is a chance. */
+export function stumpsResult(length, line) {
+  return line === 'middle' && (length === 'full' || length === 'good') ? 'W' : 'chance';
+}
+
 // A shot outside its zones loses whatever the scores: it plays as if it scored nothing.
 const OUT_OF_ZONE = -99;
 
@@ -92,6 +97,8 @@ export default {
     deliveryFace: 'front',
     shotModel: 'zones',
     traits: false,
+    deliveryResults: 'stumps',
+    shotLoss: 'dot',
   },
   hideOptions: [...squads.hideOptions, 'threeChoices'],
 
@@ -108,6 +115,26 @@ export default {
       ],
     },
     { key: 'traits', label: "Players' strengths and weaknesses", type: 'boolean', default: false },
+    {
+      key: 'deliveryResults',
+      label: "A delivery's result (if it wins)",
+      type: 'select',
+      default: 'stumps',
+      choices: [
+        { value: 'stumps', label: 'Hitting the stumps (full or good length, middle line) is a wicket; everything else is a chance' },
+        { value: 'printed', label: 'As printed on each card (wicket, chance or dot)' },
+      ],
+    },
+    {
+      key: 'shotLoss',
+      label: "A shot card's bottom result",
+      type: 'select',
+      default: 'dot',
+      choices: [
+        { value: 'dot', label: 'Always a dot ball, used only for ties (a beaten shot takes the delivery\'s result)' },
+        { value: 'printed', label: 'As printed (dot, chance or wicket when the shot loses)' },
+      ],
+    },
     {
       key: 'scoring',
       label: 'How a ball is decided',
@@ -149,8 +176,9 @@ export default {
       id: p.id,
       name: p.name,
       color: p.color,
-      cards: p.cards.map(([name, score, win, lose, modText, zoneText]) => {
+      cards: p.cards.map(([name, score, win, printedLose, modText, zoneText]) => {
         const m = zonesModel ? {} : parseMods(modText);
+        const lose = options.shotLoss === 'printed' ? printedLose : 'dot';
         return {
           zones: zonesModel ? parseZones(zoneText) : null,
           name,
@@ -181,7 +209,9 @@ export default {
           handSize: p.bowl,
           player: p,
           text: `${type.name} · hand of ${p.bowl}${options.traits !== false ? ` · ${p.strength.text}, ${p.weakness.text}` : ''}`,
-          cards: type.cards.map(([name, score, result, length, line]) => ({
+          cards: type.cards.map(([name, score, printed, length, line]) => {
+            const result = options.deliveryResults === 'printed' ? printed : stumpsResult(length, line);
+            return {
             name: qualityName(name, score, type.id),
             base: name, // the delivery itself, e.g. "Outswinger" (used for its art)
             front: `${LENGTH_NAMES[length]} · ${LINE_NAMES[line]}`,
@@ -193,7 +223,8 @@ export default {
             type: type.id,
             corner: resultLabel(result),
             text: `${LENGTH_NAMES[length]} · ${LINE_NAMES[line]}`,
-          })),
+          };
+          }),
         };
       });
   },
@@ -260,6 +291,16 @@ export default {
             : ''
         }
         ${options.traits === false ? "<li>Players' strengths and weaknesses are switched off.</li>" : ''}
+        ${
+          options.deliveryResults === 'stumps'
+            ? "<li><b>Delivery results:</b> a delivery that wins is a <b>wicket</b> if it would hit the stumps (full or good length on a middle line), otherwise a <b>chance</b> (draw a fielding card).</li>"
+            : ''
+        }
+        ${
+          options.shotLoss === 'dot'
+            ? "<li><b>Shot cards</b> have no losing result: the bottom corner is always a dot ball, used only for ties. A beaten shot takes the delivery's result.</li>"
+            : ''
+        }
         <li><b>Four shot types:</b> Defensive (leaves and blocks), Controlled (drop and run, nudges), Attacking (drives, cuts,
           pulls) and Slog (lofts, hooks, slog sweeps). Shot cards are +1 or -1 against some lines and lengths; good length and
           middle line never change a score.</li>
