@@ -525,3 +525,11 @@ button.card.in-hand:hover, button.card.can-play:hover { transform: translateY(-1
 .zone-row { flex-wrap: wrap; row-gap: 0.6rem; }
 .pile-row .card.pile { width: 5.4rem; min-height: 8rem; }
 .pile-row .card.pile .facedown-sub { font-size: 0.72rem; }
+.zone-grid { display: block; width: 58%; margin: 0.15rem auto 0.1rem; }
+.zone-grid rect { fill: var(--subtle); stroke: var(--border); stroke-width: 0.4; }
+.zone-grid rect.on { fill: color-mix(in srgb, var(--card-color, var(--pitch)) 70%, white); stroke: var(--card-color, var(--pitch)); }
+.zone-grid rect.ball { stroke: #e0a800; stroke-width: 1.4; }
+.zone-grid rect.on.ball { fill: #ffd23f; }
+.card.out-zone { opacity: 0.55; }
+.card.out-zone::after { content: 'Loses: outside zone'; position: absolute; left: 0.4rem; right: 0.4rem; bottom: 2.3rem; text-align: center; font-size: 0.68rem; font-weight: 800; color: #fff; background: var(--accent); border-radius: 4px; padding: 0.1rem 0; }
+.card.in-zone { box-shadow: 0 0 0 3px #ffd23f; }

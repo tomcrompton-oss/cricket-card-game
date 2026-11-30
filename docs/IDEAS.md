@@ -94,6 +94,12 @@ Either side:
   front raises the hand form from 11.7 to 18.4. With a hand and no swap, slogs
   are never held (the smart batter refills from safer piles).
 
+- **Target zones** (Four shots, zones model, no traits; isolated averages):
+  batters average 3-4 at strike rates 65-94 under turn-over, and 1-3 with a hand,
+  whatever a wicket is worth (2, 8 or 20 runs). A third of balls, none of the
+  batter's turned-over cards covers the ball, so the shot loses automatically,
+  and a third of deliveries are wicket cards.
+
 ## Simulation
 
 - ~~Build a smart bowler~~ *(built: tools/strategies.js)*.

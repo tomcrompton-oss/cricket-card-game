@@ -6,8 +6,8 @@ import { BOWLERS, BATTING_PILES, FIELDING } from '../src/rulesets/basic-cards.js
 import { RULESETS } from '../src/rulesets/index.js';
 import squads, { battingMod, bowlingMod, playersDeck } from '../src/rulesets/squads.js';
 import { TRAITS } from '../src/rulesets/squads-cards.js';
-import fourShots, { shotMod, typeMod } from '../src/rulesets/four-shots.js';
-import { BOWLERS as FS_BOWLERS, BATTING_PILES as FS_PILES, parseMods } from '../src/rulesets/four-shots-cards.js';
+import fourShots, { shotMod, typeMod, inZone } from '../src/rulesets/four-shots.js';
+import { BOWLERS as FS_BOWLERS, BATTING_PILES as FS_PILES, parseMods, parseZones } from '../src/rulesets/four-shots-cards.js';
 
 // Most Basic-game and Squads tests below cover batting hands; the turn-over
 // batting style (the current default) has its own tests further down.
@@ -726,13 +726,44 @@ test('four shots: four batting piles; +/-1 only against off, leg, short or full'
   assert.equal(typeMod({ pile: 'slog' }, { typeMods: '2,1,0,-1' }), -1);
 });
 
-test('four shots: line and length change the contest', () => {
-  const game = new Game({ ruleset: fourShots, seed: 1 });
+test('four shots (+/-1 model): line and length change the contest', () => {
+  const game = new Game({ ruleset: fourShots, seed: 1, options: { shotModel: 'mods' } });
   const delivery = { name: 'Bouncer', score: 3, result: 'W', length: 'short', line: 'middle' };
   const pull = { name: 'Pull', score: 3, win: 4, lose: 'chance', pile: 'attacking', mods: { short: 1, full: -1 } };
   const drive = { name: 'Drive', score: 3, win: 4, lose: 'chance', pile: 'attacking', mods: { full: 1, short: -1 } };
   assert.equal(fourShots.contest({ delivery, shot: pull, options: game.options }).winner, 'batter');
   assert.equal(fourShots.contest({ delivery, shot: drive, options: game.options }).winner, 'bowler');
+});
+
+test('zones: Slog 1 cell, Attacking 2, Controlled 3, Defensive 4, all on the 3x3 grid', () => {
+  const want = { slog: 1, attacking: 2, controlled: 3, defensive: 4 };
+  const cells = ['full', 'good', 'short'].flatMap((l) => ['off', 'middle', 'leg'].map((x) => `${l}-${x}`));
+  for (const p of FS_PILES) {
+    for (const row of p.cards) {
+      const zones = parseZones(row[5]);
+      assert.equal(zones.length, want[p.id], `${p.name} ${row[0]}`);
+      assert.equal(new Set(zones).size, zones.length, `${row[0]}: no repeated cells`);
+      for (const z of zones) assert.ok(cells.includes(z), `${row[0]}: ${z}`);
+    }
+  }
+});
+
+test('zones: a shot only scores in its zones and loses automatically outside them', () => {
+  const game = new Game({ ruleset: fourShots, seed: 5 });
+  assert.equal(game.options.shotModel, 'zones');
+  assert.equal(game.options.traits, false);
+  const hook = { name: 'Hook', score: 5, win: 6, lose: 'W', pile: 'slog', zones: ['short-leg'] };
+  const weak = { name: 'Long Hop', score: 1, result: 'dot' };
+  assert.equal(inZone(hook, { length: 'short', line: 'leg' }), true);
+  const inside = fourShots.contest({ delivery: { ...weak, length: 'short', line: 'leg' }, shot: hook, options: game.options });
+  assert.deepEqual([inside.winner, inside.result], ['batter', 6]);
+  const outside = fourShots.contest({ delivery: { ...weak, length: 'short', line: 'off' }, shot: hook, options: game.options });
+  assert.deepEqual([outside.winner, outside.result], ['bowler', 'W'], 'even a 5 loses to a 1 outside its zone');
+});
+
+test('zones: strengths and weaknesses are off, including +1 card', () => {
+  const game = new Game({ ruleset: fourShots, seed: 6 });
+  for (const p of game.squads[0]) assert.equal(fourShots.battingSlots(p, game.options).length, p.bat);
 });
 
 test('four shots: dice scoring uses the rolls, not the card numbers', () => {

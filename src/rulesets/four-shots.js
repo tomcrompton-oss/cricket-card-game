@@ -18,7 +18,7 @@
 import squads, { battingMod, bowlingMod } from './squads.js';
 import { contest, resolveContest, resultLabel } from './basic.js';
 import { STYLE } from './basic-cards.js';
-import { BOWLERS, BATTING_PILES, parseMods, qualityName } from './four-shots-cards.js';
+import { BOWLERS, BATTING_PILES, parseMods, parseZones, qualityName } from './four-shots-cards.js';
 
 const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
 const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
@@ -51,12 +51,26 @@ export function typeMod(shot, options = {}) {
   return i >= 0 ? parts[i] || 0 : 0;
 }
 
+/** Is the delivery in one of the shot's target zones (its cell of the line-and-length grid)? */
+export function inZone(shot, delivery) {
+  return !shot.zones || shot.zones.includes(`${delivery.length}-${delivery.line}`);
+}
+
+/** Does this shot lose automatically (zones model, delivery outside its zones)? */
+export function outOfZone(shot, delivery, options = {}) {
+  return options.shotModel !== 'mods' && !inZone(shot, delivery);
+}
+
 function mods({ delivery, shot, batter, bowler, options }) {
+  const traits = options.traits !== false;
   return {
-    dMod: bowlingMod(bowler?.player, delivery, traitShot(shot)),
-    sMod: battingMod(batter, delivery) + shotMod(shot, delivery) + typeMod(shot, options),
+    dMod: traits ? bowlingMod(bowler?.player, delivery, traitShot(shot)) : 0,
+    sMod: (traits ? battingMod(batter, delivery) : 0) + (options.shotModel === 'mods' ? shotMod(shot, delivery) : 0) + typeMod(shot, options),
   };
 }
+
+// A shot outside its zones loses whatever the scores: it plays as if it scored nothing.
+const OUT_OF_ZONE = -99;
 
 const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
 
@@ -76,11 +90,24 @@ export default {
     swapPerBall: true,
     scoring: 'cards',
     deliveryFace: 'front',
+    shotModel: 'zones',
+    traits: false,
   },
   hideOptions: [...squads.hideOptions, 'threeChoices'],
 
   options: [
     ...squads.options,
+    {
+      key: 'shotModel',
+      label: 'How line and length affect shots',
+      type: 'select',
+      default: 'zones',
+      choices: [
+        { value: 'zones', label: 'Target zones on a 3x3 grid: a shot only scores in its zones, and loses outside them' },
+        { value: 'mods', label: 'Each shot is +1 or -1 against some lines and lengths' },
+      ],
+    },
+    { key: 'traits', label: "Players' strengths and weaknesses", type: 'boolean', default: false },
     {
       key: 'scoring',
       label: 'How a ball is decided',
@@ -111,19 +138,21 @@ export default {
   ],
 
   /** Hand or turn-over slots: one free pick per batting point, plus a "+1 card" strength's pile. */
-  battingSlots(p) {
+  battingSlots(p, options = {}) {
     const base = Array(p.bat).fill(null);
-    return p.strength.extra ? [...base, p.strength.extra] : base;
+    return p.strength.extra && options.traits !== false ? [...base, p.strength.extra] : base;
   },
 
-  buildBattingPiles() {
+  buildBattingPiles(options = {}) {
+    const zonesModel = options.shotModel !== 'mods';
     return BATTING_PILES.map((p) => ({
       id: p.id,
       name: p.name,
       color: p.color,
-      cards: p.cards.map(([name, score, win, lose, modText]) => {
-        const m = parseMods(modText);
+      cards: p.cards.map(([name, score, win, lose, modText, zoneText]) => {
+        const m = zonesModel ? {} : parseMods(modText);
         return {
+          zones: zonesModel ? parseZones(zoneText) : null,
           name,
           score,
           win,
@@ -151,7 +180,7 @@ export default {
           color: type.color,
           handSize: p.bowl,
           player: p,
-          text: `${type.name} · hand of ${p.bowl} · ${p.strength.text}, ${p.weakness.text}`,
+          text: `${type.name} · hand of ${p.bowl}${options.traits !== false ? ` · ${p.strength.text}, ${p.weakness.text}` : ''}`,
           cards: type.cards.map(([name, score, result, length, line]) => ({
             name: qualityName(name, score, type.id),
             base: name, // the delivery itself, e.g. "Outswinger" (used for its art)
@@ -169,7 +198,8 @@ export default {
       });
   },
 
-  scoreToBeat({ delivery, pile, batter, bowler }) {
+  scoreToBeat({ delivery, pile, batter, bowler, options = {} }) {
+    if (options.traits === false) return delivery.score;
     const m = bowlingMod(bowler?.player, delivery, traitShot({ pile }));
     return delivery.score + m - battingMod(batter, delivery);
   },
@@ -180,20 +210,24 @@ export default {
    */
   contest({ delivery, shot, options, batter, bowler, dice }) {
     const { dMod, sMod } = mods({ delivery, shot, batter, bowler, options });
+    const miss = outOfZone(shot, delivery, options);
     if (options.scoring === 'dice') {
       const [dd, sd] = dice || [0, 0];
-      return contest({ delivery: { ...delivery, score: dd }, shot: { ...shot, score: sd }, options, dMod, sMod });
+      return contest({ delivery: { ...delivery, score: dd }, shot: { ...shot, score: miss ? OUT_OF_ZONE : sd }, options, dMod, sMod });
     }
-    return contest({ delivery, shot, options, dMod, sMod });
+    return contest({ delivery, shot: miss ? { ...shot, score: OUT_OF_ZONE } : shot, options, dMod, sMod });
   },
 
   resolve({ delivery, shot, options, field, batter, bowler, rng }) {
     const { dMod, sMod } = mods({ delivery, shot, batter, bowler, options });
     const dice = options.scoring === 'dice' ? [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)] : null;
+    const miss = outOfZone(shot, delivery, options);
     const d = dice ? { ...delivery, score: dice[0] } : delivery;
     const s = dice ? { ...shot, score: dice[1] } : shot;
-    const c = contest({ delivery: d, shot: s, options, dMod, sMod });
+    const c = contest({ delivery: d, shot: miss ? { ...s, score: OUT_OF_ZONE } : s, options, dMod, sMod });
     const out = resolveContest(c, { delivery: d, shot: s, field, dNote: dMod ? ` ${sign(dMod)}` : '', sNote: sMod ? ` ${sign(sMod)}` : '' });
+    if (miss) out.text = out.text.replace(/ = -9\d\)/, ')');
+    if (miss) out.text = out.text.replace(/^(.*?\) v .*?\(.*?\))/, `$1, outside its zone (${LENGTH_NAMES[delivery.length]} · ${LINE_NAMES[delivery.line]})`);
     if (dice) out.text = `Dice ${dice[0]} v ${dice[1]}. ${out.text}`;
     return { ...out, dice };
   },
@@ -218,6 +252,14 @@ export default {
           (short, good, full) and a <b>line</b> (off, middle, leg).
           ${options.deliveryFace === 'front' ? 'Delivery cards are two-faced: the bowler plays a card face up showing only its line and length; it is turned over to show its quality (e.g. "Late outswinger 4") and result once the batter has chosen their shot.' : ''}</li>
         <li>${form}</li>
+        ${
+          options.shotModel !== 'mods'
+            ? `<li><b>Target zones:</b> every shot card shows a 3x3 grid of length (full, good, short) by line (off, middle, leg).
+          A shot only scores in its marked zones; against a delivery outside them it loses automatically. The riskier the
+          shot, the narrower its zone: Defensive 4 cells, Controlled 3, Attacking 2, Slog 1.</li>`
+            : ''
+        }
+        ${options.traits === false ? "<li>Players' strengths and weaknesses are switched off.</li>" : ''}
         <li><b>Four shot types:</b> Defensive (leaves and blocks), Controlled (drop and run, nudges), Attacking (drives, cuts,
           pulls) and Slog (lofts, hooks, slog sweeps). Shot cards are +1 or -1 against some lines and lengths; good length and
           middle line never change a score.</li>

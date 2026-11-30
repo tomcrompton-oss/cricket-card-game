@@ -62,30 +62,33 @@ export const BOWLERS = BASE_BOWLERS.map((b) => ({
   }),
 }));
 
-// Batting piles. Each card: [name, score, runs if it wins, loss result, +/- by line or length]
-// Risk v reward: Defensive scores highest but makes few runs; Slogs score lowest
-// and are often out when beaten, but win 4s and 6s.
+// Batting piles. Each card: [name, score, runs if it wins, loss result, +/- by line or length, zones]
+// Zones: the cells of the 3x3 line-and-length grid where the shot can score,
+// e.g. 'full-off good-off'. Outside its zones a shot loses automatically.
+// Risk v reward: the riskier the shot, the narrower its zone - Defensive 4
+// cells, Controlled 3, Attacking 2, Slog 1 - and the more runs it makes.
+// (The +/- column is the older line-and-length model, a setting.)
 export const BATTING_PILES = [
   {
     id: 'defensive',
     name: 'Defensive',
     color: '#5d6d7e',
     cards: [
-      ['Leave', 5, 0, 'dot', 'off+'],
-      ['Leave', 4, 0, 'W', 'off+'],
-      ['Forward Defence', 5, 0, 'dot', 'full+ short-'],
-      ['Forward Defence', 4, 0, 'dot', 'full+ short-'],
-      ['Back-Foot Defence', 5, 0, 'dot', 'short+ full-'],
-      ['Back-Foot Defence', 4, 0, 'chance', 'short+ full-'],
-      ['Block', 4, 0, 'dot', ''],
-      ['Block', 4, 0, 'dot', ''],
-      ['Block', 3, 1, 'dot', 'full+'],
-      ['Soft Hands', 4, 1, 'dot', 'off+'],
-      ['Soft Hands', 3, 1, 'dot', ''],
-      ['Dead Bat', 5, 0, 'dot', ''],
-      ['Dead Bat', 4, 0, 'dot', 'short+'],
-      ['Shoulder Arms', 4, 0, 'dot', 'off+ leg-'],
-      ['Pad Away', 3, 0, 'W', 'leg+'],
+      ['Leave', 5, 0, 'dot', 'off+', 'full-off good-off short-off short-middle'],
+      ['Leave', 4, 0, 'W', 'off+', 'full-off good-off short-off short-middle'],
+      ['Forward Defence', 5, 0, 'dot', 'full+ short-', 'full-off full-middle good-off good-middle'],
+      ['Forward Defence', 4, 0, 'dot', 'full+ short-', 'full-middle full-leg good-middle good-leg'],
+      ['Back-Foot Defence', 5, 0, 'dot', 'short+ full-', 'good-off good-middle short-off short-middle'],
+      ['Back-Foot Defence', 4, 0, 'chance', 'short+ full-', 'good-middle good-leg short-middle short-leg'],
+      ['Block', 4, 0, 'dot', '', 'good-off good-middle good-leg full-middle'],
+      ['Block', 4, 0, 'dot', '', 'good-off good-middle good-leg short-middle'],
+      ['Block', 3, 1, 'dot', 'full+', 'full-off full-middle full-leg good-middle'],
+      ['Soft Hands', 4, 1, 'dot', 'off+', 'good-off good-middle full-off short-off'],
+      ['Soft Hands', 3, 1, 'dot', '', 'good-middle good-leg full-leg short-leg'],
+      ['Dead Bat', 5, 0, 'dot', '', 'good-off good-middle good-leg short-middle'],
+      ['Dead Bat', 4, 0, 'dot', 'short+', 'good-middle short-off short-middle short-leg'],
+      ['Shoulder Arms', 4, 0, 'dot', 'off+ leg-', 'full-off good-off short-off short-leg'],
+      ['Pad Away', 3, 0, 'W', 'leg+', 'full-leg good-leg full-middle good-middle'],
     ],
   },
   {
@@ -93,21 +96,21 @@ export const BATTING_PILES = [
     name: 'Controlled',
     color: '#1f618d',
     cards: [
-      ['Drop and Run', 4, 1, 'dot', ''],
-      ['Drop and Run', 3, 1, 'chance', ''],
-      ['Nudge', 4, 1, 'dot', 'leg+'],
-      ['Nudge', 3, 1, 'dot', 'leg+ off-'],
-      ['Glance', 3, 2, 'chance', 'leg+ off-'],
-      ['Glance', 4, 1, 'dot', 'leg+'],
-      ['Dab', 3, 2, 'dot', 'off+ leg-'],
-      ['Dab', 4, 1, 'chance', 'off+'],
-      ['Tuck', 3, 1, 'dot', 'short+'],
-      ['Work', 3, 2, 'dot', 'leg+'],
-      ['Push', 4, 1, 'dot', 'full+'],
-      ['Steer', 3, 2, 'chance', 'off+ short+'],
-      ['Clip', 3, 2, 'dot', 'leg+ off-'],
-      ['Paddle', 2, 3, 'chance', 'leg+ full+'],
-      ['Late Cut', 2, 3, 'chance', 'off+ short+'],
+      ['Drop and Run', 4, 1, 'dot', '', 'good-off good-middle full-middle'],
+      ['Drop and Run', 3, 1, 'chance', '', 'good-middle good-leg full-off'],
+      ['Nudge', 4, 1, 'dot', 'leg+', 'good-leg full-leg good-middle'],
+      ['Nudge', 3, 1, 'dot', 'leg+ off-', 'good-leg short-leg good-middle'],
+      ['Glance', 3, 2, 'chance', 'leg+ off-', 'full-leg good-leg short-leg'],
+      ['Glance', 4, 1, 'dot', 'leg+', 'full-leg good-leg full-middle'],
+      ['Dab', 3, 2, 'dot', 'off+ leg-', 'good-off short-off full-off'],
+      ['Dab', 4, 1, 'chance', 'off+', 'good-off short-off good-middle'],
+      ['Tuck', 3, 1, 'dot', 'short+', 'short-leg short-middle good-leg'],
+      ['Work', 3, 2, 'dot', 'leg+', 'good-leg good-middle full-leg'],
+      ['Push', 4, 1, 'dot', 'full+', 'full-off full-middle good-middle'],
+      ['Steer', 3, 2, 'chance', 'off+ short+', 'short-off good-off full-off'],
+      ['Clip', 3, 2, 'dot', 'leg+ off-', 'full-leg full-middle good-leg'],
+      ['Paddle', 2, 3, 'chance', 'leg+ full+', 'full-leg good-leg full-middle'],
+      ['Late Cut', 2, 3, 'chance', 'off+ short+', 'short-off good-off short-middle'],
     ],
   },
   {
@@ -115,21 +118,21 @@ export const BATTING_PILES = [
     name: 'Attacking',
     color: '#b9770e',
     cards: [
-      ['Cover Drive', 3, 4, 'chance', 'full+ short-'],
-      ['Cover Drive', 2, 4, 'W', 'full+ short-'],
-      ['Straight Drive', 3, 4, 'chance', 'full+ short-'],
-      ['On Drive', 3, 3, 'chance', 'full+ off-'],
-      ['Square Drive', 3, 4, 'chance', 'off+ leg-'],
-      ['Cut', 3, 4, 'chance', 'short+ leg-'],
-      ['Pull', 3, 4, 'chance', 'short+ full-'],
-      ['Pull', 2, 4, 'W', 'short+ full-'],
-      ['Punch', 4, 3, 'chance', ''],
-      ['Flick', 3, 4, 'chance', 'leg+ off-'],
-      ['Inside-Out Drive', 2, 4, 'chance', 'off+ leg-'],
-      ['Back-Foot Drive', 3, 3, 'dot', 'short+'],
-      ['Sweep', 2, 4, 'chance', 'full+ short-'],
-      ['Upper Cut', 2, 4, 'chance', 'short+ full-'],
-      ['Drive', 4, 2, 'dot', 'full+'],
+      ['Cover Drive', 4, 4, 'chance', 'full+ short-', 'full-off good-off'],
+      ['Cover Drive', 3, 4, 'W', 'full+ short-', 'full-off full-middle'],
+      ['Straight Drive', 4, 4, 'chance', 'full+ short-', 'full-middle good-middle'],
+      ['On Drive', 4, 3, 'chance', 'full+ off-', 'full-leg full-middle'],
+      ['Square Drive', 4, 4, 'chance', 'off+ leg-', 'good-off short-off'],
+      ['Cut', 4, 4, 'chance', 'short+ leg-', 'short-off good-off'],
+      ['Pull', 4, 4, 'chance', 'short+ full-', 'short-middle short-leg'],
+      ['Pull', 3, 4, 'W', 'short+ full-', 'short-leg good-leg'],
+      ['Punch', 5, 3, 'chance', '', 'good-off good-middle'],
+      ['Flick', 4, 4, 'chance', 'leg+ off-', 'full-leg good-leg'],
+      ['Inside-Out Drive', 3, 4, 'chance', 'off+ leg-', 'full-leg full-middle'],
+      ['Back-Foot Drive', 4, 3, 'dot', 'short+', 'short-off short-middle'],
+      ['Sweep', 3, 4, 'chance', 'full+ short-', 'full-leg good-leg'],
+      ['Upper Cut', 3, 4, 'chance', 'short+ full-', 'short-off short-middle'],
+      ['Drive', 5, 2, 'dot', 'full+', 'full-off full-middle'],
     ],
   },
   {
@@ -137,21 +140,21 @@ export const BATTING_PILES = [
     name: 'Slog',
     color: '#a93226',
     cards: [
-      ['Slog', 2, 6, 'W', 'leg+ off-'],
-      ['Slog', 1, 6, 'chance', ''],
-      ['Loft', 2, 6, 'chance', 'full+ short-'],
-      ['Loft', 2, 4, 'chance', 'full+'],
-      ['Hook', 2, 6, 'chance', 'short+ full-'],
-      ['Hook', 1, 6, 'W', 'short+'],
-      ['Slog Sweep', 2, 6, 'chance', 'leg+ off-'],
-      ['Slog Sweep', 1, 6, 'W', 'full+'],
-      ['Ramp', 1, 4, 'chance', 'short+ full-'],
-      ['Reverse Sweep', 2, 4, 'chance', 'off+ leg-'],
-      ['Charge', 1, 6, 'W', 'full+ short-'],
-      ['Switch Hit', 1, 6, 'chance', 'off+'],
-      ['Scoop', 2, 4, 'chance', 'full+'],
-      ['Heave', 2, 6, 'chance', 'leg+'],
-      ['Upper Cut for Six', 1, 6, 'chance', 'short+ off+'],
+      ['Slog', 5, 6, 'W', 'leg+ off-', 'full-leg'],
+      ['Slog', 4, 6, 'chance', '', 'good-middle'],
+      ['Loft', 5, 6, 'chance', 'full+ short-', 'full-middle'],
+      ['Loft', 5, 4, 'chance', 'full+', 'full-off'],
+      ['Hook', 5, 6, 'chance', 'short+ full-', 'short-leg'],
+      ['Hook', 4, 6, 'W', 'short+', 'short-middle'],
+      ['Slog Sweep', 5, 6, 'chance', 'leg+ off-', 'full-leg'],
+      ['Slog Sweep', 4, 6, 'W', 'full+', 'good-leg'],
+      ['Ramp', 4, 4, 'chance', 'short+ full-', 'short-middle'],
+      ['Reverse Sweep', 5, 4, 'chance', 'off+ leg-', 'full-off'],
+      ['Charge', 4, 6, 'W', 'full+ short-', 'good-middle'],
+      ['Switch Hit', 4, 6, 'chance', 'off+', 'good-off'],
+      ['Scoop', 5, 4, 'chance', 'full+', 'full-middle'],
+      ['Heave', 5, 6, 'chance', 'leg+', 'good-leg'],
+      ['Upper Cut for Six', 4, 6, 'chance', 'short+ off+', 'short-off'],
     ],
   },
 ];
@@ -164,6 +167,11 @@ const ADJECTIVES = { 1: 'Loose', 2: 'Steady', 3: 'Testing', 4: 'Sharp', 5: 'Unpl
 export function qualityName(name, score, type) {
   const adj = score === 4 && type !== 'pace' ? 'Late' : ADJECTIVES[score] || 'Testing';
   return `${adj} ${name.toLowerCase()}`;
+}
+
+/** Parses 'full-off good-off' into ['full-off', 'good-off']. */
+export function parseZones(text) {
+  return String(text || '').split(/\s+/).filter(Boolean);
 }
 
 /** Parses 'full+ short-' into { full: 1, short: -1 }. Good length and middle line are ignored. */

@@ -99,9 +99,12 @@ Squads, plus:
   run, nudges, glances), Attacking (drives, cuts, pulls) and Slog (lofts, hooks,
   slog sweeps). Defensive cards score highest but make few runs; slogs score
   lowest, win 4s and 6s, and are often out when beaten.
-- **Line and length:** every delivery has a length (short, good, full) and a
-  line (off, middle, leg). Shot cards are +1 or -1 against some of them (e.g.
-  Pull +1 v short, -1 v full); good length and middle line never change a score.
+- **Target zones:** every delivery has a length (short, good, full) and a line
+  (off, middle, leg). Every shot card shows a 3x3 grid of those, with its target
+  zones marked: Slog 1 cell, Attacking 2, Controlled 3, Defensive 4. A shot only
+  scores in its zones; outside them it loses automatically. (A setting switches
+  back to the older model, where shots are +1 or -1 against some lines and
+  lengths.) Players' strengths and weaknesses are off by default (a setting).
 - **24-card bowling packs** (each delivery twice, on different lines).
 - **Two-faced delivery cards:** the bowler plays a card face up showing only
   its line and length (and bowler type); it is turned over to show its quality,

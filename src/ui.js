@@ -358,7 +358,7 @@ function turnedOver(inn, mine) {
   const slots = game.revealSlots(inn);
   const play = mine && game.canPlayRevealed();
   const cards = inn.revealed.map((c, i) =>
-    card(c, { button: play, attrs: play ? `data-revealed="${i}"` : '', extraClass: 'turned', from: `bat-pile-${c.pile}` }),
+    card(c, { button: play, attrs: play ? `data-revealed="${i}"` : '', extraClass: `turned${zoneClass(c)}`, from: `bat-pile-${c.pile}`, cell: ballCell() }),
   );
   const left = slots.length - inn.revealed.length;
   for (let i = 0; i < left; i++) cards.push('<div class="card slot-card"><span class="slot-label">Pick a pile</span></div>');
@@ -418,7 +418,9 @@ function centreView(inn) {
         : 'Play one of the cards you turned over; the others are discarded.';
     const tgt =
       game.options.deliveryFace === 'front' && d.front
-        ? `You can see its line and length (${esc(d.front)}), not its quality. `
+        ? `You can see its line and length (${esc(d.front)}), not its quality.${
+            game.options.shotModel === 'zones' ? ' Only shots whose zone covers this ball can win.' : ''
+          } `
         : d.score != null
           ? `To win, your shot must score more than ${scoreToBeatText(inn)}. `
           : '';
@@ -434,7 +436,9 @@ function centreView(inn) {
   const look = anyDown && inn.peeked == null ? ' You may look at one face-down card first.' : '';
   const target =
     game.options.deliveryFace === 'front' && d.front
-      ? `You can see its line and length (${esc(d.front)}); its quality and result are turned over once you've played your shot.`
+      ? `You can see its line and length (${esc(d.front)}); its quality and result are turned over once you've played your shot.${
+          game.options.shotModel === 'zones' ? ' Only shots whose zone covers this ball can win; the rest lose automatically.' : ''
+        }`
       : game.options.bowlerCardVisible && d.score != null
         ? `To win, your shot must score more than ${scoreToBeatText(inn)}.`
         : 'The delivery is face down.';
@@ -490,8 +494,28 @@ function frontCard(d, bowler) {
     <span class="card-top"><span class="kind">${esc(bowler?.typeName || 'Delivery')}</span></span>
     <span class="name">${esc(d.front)}</span>
     ${deliveryFrontArt(d)}
+    ${d.length && d.line ? zoneGrid([], `${d.length}-${d.line}`) : ''}
     <span class="text">Quality and result on the other side</span>
   </div>`;
+}
+
+/**
+ * A 3x3 line-and-length grid: rows Full, Good, Short; columns Off, Middle, Leg.
+ * `zones` are shaded (a shot's target zones); `cell` is outlined (this ball).
+ */
+function zoneGrid(zones = [], cell = null) {
+  const rows = ['full', 'good', 'short'];
+  const cols = ['off', 'middle', 'leg'];
+  const cells = rows
+    .flatMap((r, y) =>
+      cols.map((c, x) => {
+        const id = `${r}-${c}`;
+        const cls = `${zones.includes(id) ? 'on' : ''} ${id === cell ? 'ball' : ''}`;
+        return `<rect class="${cls}" x="${1 + x * 10}" y="${1 + y * 7}" width="9" height="6" rx="1"/>`;
+      }),
+    )
+    .join('');
+  return `<svg class="zone-grid" viewBox="0 0 31 22" role="img" aria-label="Zones: ${zones.join(', ') || 'none'}">${cells}</svg>`;
 }
 
 /** A die face, drawn with pips. */
@@ -603,7 +627,7 @@ function cardArt(c) {
   return '';
 }
 
-function card(c, { button = false, index = -1, attrs = '', extraClass = '', chip = '', from = '', title = '' } = {}) {
+function card(c, { button = false, index = -1, attrs = '', extraClass = '', chip = '', from = '', title = '', cell = null } = {}) {
   let kind = { delivery: 'Delivery', shot: 'Shot', fielding: 'Fielding' }[c.kind] || '';
   if (c.kind === 'delivery' && c.bowler) {
     const b = game.innings.flatMap((i) => i.bowlers || []).find((x) => x.id === c.bowler);
@@ -620,7 +644,7 @@ function card(c, { button = false, index = -1, attrs = '', extraClass = '', chip
     ? `<span class="lose" title="Loss result"><span class="corner ${cornerClass(c.cornerLose)}">${esc(c.cornerLose)}</span><small>loss</small></span>`
     : '';
   const inner = `<span class="card-top"><span class="kind">${esc(kind)}</span>${chip}${corner}</span>
-    <span class="name">${esc(c.name)}</span>${cardArt(c)}${text}<span class="card-bottom">${lose}${score}</span>`;
+    <span class="name">${esc(c.name)}</span>${cardArt(c)}${c.zones ? zoneGrid(c.zones, cell) : ''}${text}<span class="card-bottom">${lose}${score}</span>`;
   const data = `${c.uid != null ? `data-uid="${c.uid}" data-face="up"` : ''} ${from ? `data-from="${from}"` : ''} ${title ? `title="${esc(title)}"` : ''}`;
   return button
     ? `<button class="${cls}" ${index >= 0 ? `data-card="${index}"` : ''} ${attrs} ${data}${style}>${inner}</button>`
@@ -676,8 +700,12 @@ function playerCard(p, { attrs = '', asDiv = false, bowling = null, note = '' } 
     <span class="name">${esc(p.name)}</span>
     ${faceArt(p.id, p.kind)}
     ${b ? `<span class="text"><span class="swatch" style="background:${esc(b.color)}"></span>${esc(b.typeName)}, hand ${p.bowl}${b.balls ? ` · ${esc(bowlerFigures(b))}` : ''}</span>` : ''}
-    <span class="text trait"><b>+</b> ${esc(p.strength.name)}: ${esc(p.strength.text)}</span>
-    <span class="text trait"><b>&minus;</b> ${esc(p.weakness.name)}: ${esc(p.weakness.text)}</span>
+    ${
+      game.options.traits === false
+        ? ''
+        : `<span class="text trait"><b>+</b> ${esc(p.strength.name)}: ${esc(p.strength.text)}</span>
+    <span class="text trait"><b>&minus;</b> ${esc(p.weakness.name)}: ${esc(p.weakness.text)}</span>`
+    }
     ${note ? `<span class="text note">${esc(note)}</span>` : ''}
   </${tagName}>`;
 }
@@ -702,12 +730,25 @@ function teamsPanel() {
   return `<section class="panel"><details><summary>Teams</summary>${game.innings.map(sheet).join('')}</details></section>`;
 }
 
+/** This ball's grid cell, e.g. 'good-off', when the batter can see line and length. */
+function ballCell() {
+  const d = game.pendingDelivery;
+  return d && d.length && d.line ? `${d.length}-${d.line}` : null;
+}
+
+/** ' in-zone' / ' out-zone' for a shot card against this ball (zones model). */
+function zoneClass(c) {
+  const cell = ballCell();
+  if (!c.zones || !cell) return '';
+  return c.zones.includes(cell) ? ' in-zone' : ' out-zone';
+}
+
 /** A card in the batter's hand: face up (playable), looked at this ball, or face down. */
 function batterCard(c, i) {
   const inn = game.current;
   if (game.isFaceUp(c)) {
     const looked = inn.peeked === c.uid;
-    const face = card(c, { button: true, index: i, extraClass: `in-hand${looked ? ' peeked' : ''}${ui.swap === i ? ' selected' : ''}` });
+    const face = card(c, { button: true, index: i, cell: ballCell(), extraClass: `in-hand${looked ? ' peeked' : ''}${ui.swap === i ? ' selected' : ''}${zoneClass(c)}` });
     if (!game.canSwap(i)) return face;
     return `<div class="hand-card">${face}<div class="facedown-actions">
       <button class="small secondary" data-swap="${i}">${ui.swap === i ? 'Cancel swap' : 'Swap'}</button></div></div>`;
