@@ -19,7 +19,7 @@ import squads, { battingMod, bowlingMod, playersDeck } from './squads.js';
 import { shuffle } from '../rng.js';
 import { contest, resolveContest, resultLabel } from './basic.js';
 import { STYLE } from './basic-cards.js';
-import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, MAKEUPS, TWO_TYPES, TWO_TYPE_OF, twoTypePack, parseMakeup, parseMods, parseZones, qualityName, STUMPS } from './four-shots-cards.js';
+import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, MAKEUPS, TWO_TYPES, TWO_TYPE_OF, twoTypePack, parseMakeup, parseMods, parseZones, qualityName, STUMPS, EDGE_ZONES } from './four-shots-cards.js';
 
 const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
 const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
@@ -88,6 +88,9 @@ export function onStumps(length, line, middleOnly = false) {
  *   Outside it, off the stumps (yellow): dot ball.
  */
 export function stumpsPackContest({ delivery, shot, miss, d, s }) {
+  if (miss && (shot.edges || []).includes(`${delivery.length}-${delivery.line}`)) {
+    return { winner: 'bowler', result: 'chance', card: 'delivery', edge: true, d, s };
+  }
   if (miss) {
     return onStumps(delivery.length, delivery.line)
       ? { winner: 'bowler', result: 'stumps', card: 'delivery', d, s }
@@ -154,6 +157,7 @@ export default {
     shotModel: 'zones',
     traits: false,
     deliveryResults: 'stumpsPack',
+    zoneSet: 'edges',
     shotLoss: 'dot',
     makeups: true,
     pileCaps: true,
@@ -199,6 +203,16 @@ export default {
       label: "Hand makeups: each player's forced shot types plus free cards (e.g. 'defensive, controlled +2')",
       type: 'boolean',
       default: true,
+    },
+    {
+      key: 'zoneSet',
+      label: 'Shot zones',
+      type: 'select',
+      default: 'edges',
+      choices: [
+        { value: 'edges', label: 'Narrow: 2 green cells (Slog 1), plus yellow edge cells (chance): Controlled 1, Attacking 2' },
+        { value: 'wide', label: 'Wide: Defensive 4, Controlled 3, Attacking 2, Slog 1; no edges' },
+      ],
     },
     {
       key: 'deliveryResults',
@@ -273,11 +287,14 @@ export default {
       id: p.id,
       name: p.name,
       color: p.color,
-      cards: p.cards.map(([name, score, win, printedLose, modText, zoneText]) => {
+      cards: p.cards.map(([name, score, win, printedLose, modText, zoneText], i) => {
         const m = zonesModel ? {} : parseMods(modText);
+        const edgeRow = options.zoneSet !== 'wide' && EDGE_ZONES[p.id] ? EDGE_ZONES[p.id][i] : null;
+        const [green, yellow] = edgeRow ? edgeRow.split('|') : [zoneText, ''];
         const lose = options.shotLoss === 'printed' ? printedLose : 'dot';
         return {
-          zones: zonesModel ? parseZones(zoneText) : null,
+          zones: zonesModel ? parseZones(green) : null,
+          edges: zonesModel ? parseZones(yellow) : [],
           name,
           score,
           win,
@@ -373,7 +390,7 @@ export default {
         const out = card.result === 'out';
         return { winner: 'bowler', wicket: out, runs: 0, rowCard: 'fielding', fielding: card, dice, text: `${pre}: outside its zone, on the stumps (${where})... ${card.name}${out ? '! OUT!' : ', not out. Dot ball.'}` };
       }
-      if (miss) return { winner: null, runs: 0, rowCard: 'delivery', dice, text: `${pre}: outside its zone, missing the stumps (${where}). Dot ball.` };
+      if (miss && !c.edge) return { winner: null, runs: 0, rowCard: 'delivery', dice, text: `${pre}: outside its zone, missing the stumps (${where}). Dot ball.` };
       const out = resolveContest(c, { delivery: dice ? { ...delivery, score: dice[0] } : delivery, shot: dice ? { ...shot, score: dice[1] } : shot, field });
       return { ...out, dice };
     }

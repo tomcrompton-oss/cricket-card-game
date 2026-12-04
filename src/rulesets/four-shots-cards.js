@@ -323,3 +323,62 @@ export const STUMPS = [
   ['Going over the top', 'missing'], ['Pitched outside leg', 'missing'],
   ['Hit outside the line', 'missing'], ['Inside edge, safe', 'missing'],
 ];
+
+// Narrow zones with edges (zoneSet 'edges', the default): two green cells for
+// Defensive, Controlled and Attacking shots (Slog keeps its one), and yellow
+// "edge" cells where playing the shot gives a catching chance: none for
+// Defensive, one for Controlled, two for Attacking. In card order per pile:
+// 'green cells | yellow cells'.
+export const EDGE_ZONES = {
+  defensive: [
+    'good-off short-off |', // Leave
+    'full-off good-off |', // Leave
+    'full-off full-middle |', // Forward Defence
+    'full-middle full-leg |', // Forward Defence
+    'good-off good-middle |', // Back-Foot Defence
+    'good-middle good-leg |', // Back-Foot Defence
+    'good-middle full-middle |', // Block
+    'good-middle short-middle |', // Block
+    'full-middle full-leg |', // Block
+    'good-off full-off |', // Soft Hands
+    'good-leg full-leg |', // Soft Hands
+    'good-off good-middle |', // Dead Bat
+    'short-off short-middle |', // Dead Bat
+    'short-off short-middle |', // Shoulder Arms
+    'full-leg good-leg |', // Pad Away
+  ],
+  controlled: [
+    'good-off good-middle | short-off', // Drop and Run
+    'good-middle good-leg | good-off', // Drop and Run
+    'good-leg full-leg | short-leg', // Nudge
+    'good-leg short-leg | good-off', // Nudge
+    'full-leg good-leg | short-leg', // Glance
+    'full-leg good-leg | good-middle', // Glance
+    'good-off short-off | full-off', // Dab
+    'good-off short-off | good-middle', // Dab
+    'short-leg short-middle | good-leg', // Tuck
+    'good-leg good-middle | full-off', // Work
+    'full-off full-middle | good-off', // Push
+    'short-off good-off | full-off', // Steer
+    'full-leg full-middle | full-off', // Clip
+    'full-leg good-leg | short-leg', // Paddle
+    'short-off good-off | short-middle', // Late Cut
+  ],
+  attacking: [
+    'full-off good-off | short-off good-middle', // Cover Drive
+    'full-off full-middle | good-off good-middle', // Cover Drive
+    'full-middle good-middle | full-off short-middle', // Straight Drive
+    'full-leg full-middle | good-leg good-middle', // On Drive
+    'good-off short-off | full-off good-middle', // Square Drive
+    'short-off good-off | short-middle full-off', // Cut
+    'short-middle short-leg | good-middle short-off', // Pull
+    'short-leg good-leg | short-middle good-middle', // Pull
+    'good-off good-middle | short-off full-off', // Punch
+    'full-leg good-leg | full-middle good-middle', // Flick
+    'full-leg full-middle | full-off good-leg', // Inside-Out Drive
+    'short-off short-middle | good-off good-middle', // Back-Foot Drive
+    'full-leg good-leg | full-middle good-middle', // Sweep
+    'short-off short-middle | good-off short-leg', // Upper Cut
+    'full-off full-middle | good-off good-middle', // Drive
+  ],
+};

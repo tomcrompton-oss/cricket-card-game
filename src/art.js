@@ -342,6 +342,7 @@ function bladeFor(cells, name) {
 
 export function shotZoneArt(c) {
   const cells = zoneCells(c.zones);
+  const edges = zoneCells(c.edges || []);
   const leave = /Leave|Shoulder Arms/.test(c.name);
   const kneel = /Sweep|Paddle|Scoop/.test(c.name);
 
@@ -387,13 +388,14 @@ export function shotZoneArt(c) {
   const kneeL = kneel ? [feet[0][0] + 2, feet[0][1] - 16] : [(hip[0] + feet[0][0]) / 2 - 3, (hip[1] + feet[0][1]) / 2];
   const kneeR = kneel ? [feet[1][0] - 2, feet[1][1] - 1] : [(hip[0] + feet[1][0]) / 2 + 3, (hip[1] + feet[1][1]) / 2];
 
-  // Green: the shot's hit zone. Red: the stumps (good/full, middle/leg) - a
-  // wicket if the shot is beaten there. Yellow: anywhere else - a chance.
+  // Green: the shot's hit zone (compare scores). Yellow: an edge (a chance).
+  // Red: the stumps (good/full, middle/leg) - a stumps card. White: a dot.
   const grid = [];
   for (let r = 0; r < 3; r++) {
     for (let col = 0; col < 3; col++) {
       const on = cells.some((x) => x.c === col && x.r === r);
-      const kind = on ? 'hit' : r >= 1 && col >= 1 ? 'stumps' : 'chance';
+      const edge = edges.some((x) => x.c === col && x.r === r);
+      const kind = on ? 'hit' : edge ? 'edge' : r >= 1 && col >= 1 ? 'stumps' : 'dot';
       grid.push(`<rect class="zcell ${kind}" x="${col * GRID.col}" y="${r * GRID.row}" width="${GRID.col}" height="${GRID.row}"/>`);
     }
   }

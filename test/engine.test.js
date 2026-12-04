@@ -1054,3 +1054,20 @@ test('stumps pack: in the zone compare scores (bowler wins: a chance); on the st
   assert.equal(out.wicket, out.fielding.result === 'out');
   assert.equal(out.runs, 0);
 });
+
+test('narrow zones: 2 green (Slog 1); edges Defensive 0, Controlled 1, Attacking 2; an edge is a chance', () => {
+  const game = new Game({ ruleset: fourShots, seed: 22 });
+  const want = { defensive: [2, 0], controlled: [2, 1], attacking: [2, 2], slog: [1, 0] };
+  for (const p of game.innings[0].battingPiles) {
+    for (const c of [...p.deck.drawPile, ...p.deck.discardPile]) {
+      assert.deepEqual([c.zones.length, c.edges.length], want[p.id], `${p.id} ${c.name}`);
+      for (const e of c.edges) assert.ok(!c.zones.includes(e), `${c.name}: an edge is not also green`);
+    }
+  }
+  const shot = { name: 'Cover Drive', score: 3, win: 4, zones: ['full-off', 'good-off'], edges: ['short-off', 'good-middle'] };
+  const c = (length, line) => fourShots.contest({ delivery: { name: 'x', score: 1, length, line }, shot, options: game.options }).result;
+  assert.equal(c('short-off'.split('-')[0], 'off'), 'chance', 'yellow edge');
+  assert.equal(c('good', 'middle'), 'chance', 'an edge on the stumps is still a chance');
+  assert.equal(c('full', 'leg'), 'stumps', 'red');
+  assert.equal(c('short', 'leg'), 'dot', 'white');
+});
