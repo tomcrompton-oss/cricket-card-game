@@ -192,7 +192,6 @@ export function shotArt(c) {
   return `<svg class="art art-shot" viewBox="0 0 100 64" aria-hidden="true">
     <rect class="sky" x="0" y="0" width="100" height="64"/>
     <rect class="turf" x="0" y="58" width="100" height="6"/>
-    ${ball}
     <g class="batter">
       <g class="limbs legs">${legs}</g>
       <line class="torso" x1="${p.neck[0]}" y1="${p.neck[1]}" x2="${p.hip[0]}" y2="${p.hip[1]}"/>
@@ -346,17 +345,18 @@ export function shotZoneArt(c) {
   const leave = /Leave|Shoulder Arms/.test(c.name);
   const kneel = /Sweep|Paddle|Scoop/.test(c.name);
 
-  // Body, standing in front of middle/off with the stumps behind to the right.
-  const feet = kneel ? [[16, 94], [46, 95]] : [[17, 95], [42, 95]];
-  let hip = kneel ? [31, 72] : [30, 58];
-  let neck = kneel ? [32, 42] : [31, 27];
+  // Body: a right-hander, standing across the middle and leg columns in front
+  // of the stumps.
+  const feet = kneel ? [[42, 94], [72, 95]] : [[46, 95], [70, 95]];
+  let hip = kneel ? [57, 72] : [58, 58];
+  let neck = kneel ? [58, 42] : [59, 27];
 
   // The bat: over the zone (or held up out of the way for a leave).
   let mid;
   let dir;
   if (leave || !cells.length) {
-    mid = [18, 4];
-    dir = unit([-0.2, -1]);
+    mid = [76, 4];
+    dir = unit([0.2, -1]);
   } else ({ mid, dir } = bladeFor(cells, c.name));
   const half = 15;
   let handle = sub(mid, mul(dir, half));
@@ -371,7 +371,7 @@ export function shotZoneArt(c) {
     // A low ball: bend the knees and step out rather than fold in half.
     hip = add(hip, [2, 10]);
     neck = add(neck, [3, 10]);
-    feet[0] = [12, 95];
+    feet[0] = [38, 95];
   }
   const far = len(sub(grip, neck)) - reach;
   if (far > 0) {
@@ -387,11 +387,14 @@ export function shotZoneArt(c) {
   const kneeL = kneel ? [feet[0][0] + 2, feet[0][1] - 16] : [(hip[0] + feet[0][0]) / 2 - 3, (hip[1] + feet[0][1]) / 2];
   const kneeR = kneel ? [feet[1][0] - 2, feet[1][1] - 1] : [(hip[0] + feet[1][0]) / 2 + 3, (hip[1] + feet[1][1]) / 2];
 
+  // Green: the shot's hit zone. Red: the stumps (good/full, middle/leg) - a
+  // wicket if the shot is beaten there. Yellow: anywhere else - a chance.
   const grid = [];
   for (let r = 0; r < 3; r++) {
     for (let col = 0; col < 3; col++) {
       const on = cells.some((x) => x.c === col && x.r === r);
-      grid.push(`<rect class="zcell${on ? ' on' : ''}" x="${col * GRID.col}" y="${r * GRID.row}" width="${GRID.col}" height="${GRID.row}"/>`);
+      const kind = on ? 'hit' : r >= 1 && col >= 1 ? 'stumps' : 'chance';
+      grid.push(`<rect class="zcell ${kind}" x="${col * GRID.col}" y="${r * GRID.row}" width="${GRID.col}" height="${GRID.row}"/>`);
     }
   }
   const lines = [1, 2].map((i) => `<line class="zline" x1="${i * GRID.col}" y1="0" x2="${i * GRID.col}" y2="${GRID.h}"/>`).join('') +
@@ -408,11 +411,6 @@ export function shotZoneArt(c) {
   const leg = (h, k, ft) => limb(h, k, 9) + limb(k, ft, 11) + `<ellipse class="fill" cx="${f(ft[0])}" cy="${f(ft[1])}" rx="6" ry="2.6"/>`;
   const torso = `<polygon class="fill" points="${pt(add(shoulderL, [-2, 0]))} ${pt(add(shoulderR, [2, 0]))} ${pt(add(hip, [7, 0]))} ${pt(add(hip, [-7, 0]))}"/>`;
   const helmet = `<circle class="fill" cx="${f(head[0])}" cy="${f(head[1])}" r="7.2"/><path class="ink" stroke-width="2.2" d="M${f(head[0] - 8)} ${f(head[1] + 0.5)} h16"/>`;
-  const ball = leave || !cells.length ? (() => {
-    const z = cells.length ? bladeFor(cells, '').mid : [15, 48];
-    return `<circle class="zball" cx="${f(z[0])}" cy="${f(z[1])}" r="3"/>`;
-  })() : `<circle class="zball" cx="${f(mid[0])}" cy="${f(mid[1])}" r="3"/>`;
-
   return `<svg class="art art-shot-zones" viewBox="-2 -2 94 100" role="img" aria-label="${esc(c.name)}: target ${esc((c.zones || []).join(', '))}">
     <rect class="zbg" x="0" y="0" width="${GRID.w}" height="${GRID.h}"/>
     ${grid.join('')}
@@ -424,11 +422,11 @@ export function shotZoneArt(c) {
       ${limb(shoulderR, grip, 5.5)}
       ${limb(shoulderL, grip, 5.5)}
       ${limb(grip, handle, 3)}
-      ${limb(handle, toe, 7.5, 'blade')}
+      ${limb(handle, toe, 9)}
+      ${limb(handle, toe, 6.2, 'blade')}
       <circle class="fill" cx="${f(grip[0])}" cy="${f(grip[1])}" r="3.6"/>
       ${helmet}
     </g>
-    ${ball}
     ${lines}
   </svg>`;
 }

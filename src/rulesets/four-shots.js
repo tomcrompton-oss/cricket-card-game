@@ -70,9 +70,14 @@ function mods({ delivery, shot, batter, bowler, options }) {
   };
 }
 
-/** A delivery hitting the stumps - full or good length on a middle line - is a wicket; anything else is a chance. */
-export function stumpsResult(length, line) {
-  return line === 'middle' && (length === 'full' || length === 'good') ? 'W' : 'chance';
+/**
+ * A delivery hitting the stumps - full or good length on a middle or leg line
+ * (the four squares the stumps fill in the bowler's view) - is a wicket;
+ * anything else is a chance. With `middleOnly`, only the middle line hits.
+ */
+export function stumpsResult(length, line, middleOnly = false) {
+  const onStumps = line === 'middle' || (line === 'leg' && !middleOnly);
+  return onStumps && (length === 'full' || length === 'good') ? 'W' : 'chance';
 }
 
 // A shot outside its zones loses whatever the scores: it plays as if it scored nothing.
@@ -178,7 +183,8 @@ export default {
       type: 'select',
       default: 'stumps',
       choices: [
-        { value: 'stumps', label: 'Hitting the stumps (full or good length, middle line) is a wicket; everything else is a chance' },
+        { value: 'stumps', label: 'Hitting the stumps (full or good length, middle or leg line) is a wicket; everything else is a chance' },
+        { value: 'middleStumps', label: 'As above, but only the middle line hits the stumps' },
         { value: 'printed', label: 'As printed on each card (wicket, chance or dot)' },
       ],
     },
@@ -269,7 +275,9 @@ export default {
       .map((p) => {
         const two = options.bowlingTypes !== 'five';
         const type = two ? TWO_TYPES.find((t) => t.id === TWO_TYPE_OF[p.bowlType]) : TYPES[p.bowlType];
-        const rows = two ? twoTypePack(type, stumpsResult) : packOf(type.cards, options.packSize);
+        const middleOnly = options.deliveryResults === 'middleStumps';
+        const resultOf = (length, line) => stumpsResult(length, line, middleOnly);
+        const rows = two ? twoTypePack(type, resultOf) : packOf(type.cards, options.packSize);
         return {
           id: p.id,
           name: p.name,
@@ -279,7 +287,7 @@ export default {
           player: p,
           text: `${type.name} · hand of ${p.bowl}${options.traits !== false ? ` · ${p.strength.text}, ${p.weakness.text}` : ''}`,
           cards: rows.map(([name, score, printed, length, line]) => {
-            const result = options.deliveryResults === 'printed' ? printed : stumpsResult(length, line);
+            const result = options.deliveryResults === 'printed' ? printed : resultOf(length, line);
             return {
             name: qualityName(name, score, type.id),
             base: name, // the delivery itself, e.g. "Outswinger" (used for its art)
@@ -362,8 +370,8 @@ export default {
         }
         ${options.traits === false ? "<li>Players' strengths and weaknesses are switched off.</li>" : ''}
         ${
-          options.deliveryResults === 'stumps'
-            ? "<li><b>Delivery results:</b> a delivery that wins is a <b>wicket</b> if it would hit the stumps (full or good length on a middle line), otherwise a <b>chance</b> (draw a fielding card).</li>"
+          options.deliveryResults !== 'printed'
+            ? `<li><b>Delivery results:</b> a delivery that wins is a <b>wicket</b> if it would hit the stumps (full or good length on a ${options.deliveryResults === 'middleStumps' ? 'middle line' : 'middle or leg line'}), otherwise a <b>chance</b> (draw a fielding card).</li>`
             : ''
         }
         ${

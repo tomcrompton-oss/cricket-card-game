@@ -803,7 +803,10 @@ test('results: only deliveries hitting the stumps are wickets; the rest are chan
   assert.equal(stumpsResult('good', 'middle'), 'W');
   assert.equal(stumpsResult('short', 'middle'), 'chance');
   assert.equal(stumpsResult('good', 'off'), 'chance');
-  assert.equal(stumpsResult('full', 'leg'), 'chance');
+  assert.equal(stumpsResult('full', 'leg'), 'W');
+  assert.equal(stumpsResult('good', 'leg'), 'W');
+  assert.equal(stumpsResult('short', 'leg'), 'chance');
+  assert.equal(stumpsResult('full', 'leg', true), 'chance', 'middle stumps only');
   const game = new Game({ ruleset: fourShots, seed: 7 });
   for (const b of game.innings[0].bowlers) for (const c of b.deck.drawPile) assert.equal(c.result, stumpsResult(c.length, c.line));
 });
