@@ -19,7 +19,7 @@ import squads, { battingMod, bowlingMod, playersDeck } from './squads.js';
 import { shuffle } from '../rng.js';
 import { contest, resolveContest, resultLabel } from './basic.js';
 import { STYLE } from './basic-cards.js';
-import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, MAKEUPS, TWO_TYPES, TWO_TYPE_OF, twoTypePack, parseMakeup, parseMods, parseZones, qualityName } from './four-shots-cards.js';
+import { BOWLERS, BATTING_PILES, BATTING_CLASSES, STARS, BUNNIES, MAKEUPS, TWO_TYPES, TWO_TYPE_OF, twoTypePack, parseMakeup, parseMods, parseZones, qualityName, STUMPS } from './four-shots-cards.js';
 
 const LENGTH_NAMES = { full: 'Full', good: 'Good length', short: 'Short' };
 const LINE_NAMES = { off: 'Off', middle: 'Middle', leg: 'Leg' };
@@ -75,6 +75,29 @@ function mods({ delivery, shot, batter, bowler, options }) {
  * (the four squares the stumps fill in the bowler's view) - is a wicket;
  * anything else is a chance. With `middleOnly`, only the middle line hits.
  */
+export function onStumps(length, line, middleOnly = false) {
+  return (line === 'middle' || (line === 'leg' && !middleOnly)) && (length === 'full' || length === 'good');
+}
+
+/**
+ * The stumps-pack rules (deliveryResults 'stumpsPack'): who wins and the
+ * result before any stumps or fielding card.
+ *   In the shot's zone (green): scores compared - batter higher: the shot's
+ *   runs; level: dot; bowler higher: a catching chance.
+ *   Outside it, on the stumps (red): draw a stumps card (bowled, LBW or missing).
+ *   Outside it, off the stumps (yellow): dot ball.
+ */
+export function stumpsPackContest({ delivery, shot, miss, d, s }) {
+  if (miss) {
+    return onStumps(delivery.length, delivery.line)
+      ? { winner: 'bowler', result: 'stumps', card: 'delivery', d, s }
+      : { winner: null, result: 'dot', card: 'delivery', d, s };
+  }
+  if (s > d) return { winner: 'batter', result: shot.win, card: 'shot', d, s };
+  if (s === d) return { winner: null, result: 'dot', card: 'shotLoss', d, s };
+  return { winner: 'bowler', result: 'chance', card: 'delivery', d, s };
+}
+
 export function stumpsResult(length, line, middleOnly = false) {
   const onStumps = line === 'middle' || (line === 'leg' && !middleOnly);
   return onStumps && (length === 'full' || length === 'good') ? 'W' : 'chance';
@@ -130,7 +153,7 @@ export default {
     deliveryFace: 'front',
     shotModel: 'zones',
     traits: false,
-    deliveryResults: 'stumps',
+    deliveryResults: 'stumpsPack',
     shotLoss: 'dot',
     makeups: true,
     pileCaps: true,
@@ -181,8 +204,9 @@ export default {
       key: 'deliveryResults',
       label: "A delivery's result (if it wins)",
       type: 'select',
-      default: 'stumps',
+      default: 'stumpsPack',
       choices: [
+        { value: 'stumpsPack', label: 'Stumps pack: in the shot\'s zone compare scores (bowler wins: a chance); outside it, on the stumps draw a stumps card (bowled / LBW / missing), else a dot' },
         { value: 'stumps', label: 'Hitting the stumps (full or good length, middle or leg line) is a wicket; everything else is a chance' },
         { value: 'middleStumps', label: 'As above, but only the middle line hits the stumps' },
         { value: 'printed', label: 'As printed on each card (wicket, chance or dot)' },
@@ -276,7 +300,8 @@ export default {
         const two = options.bowlingTypes !== 'five';
         const type = two ? TWO_TYPES.find((t) => t.id === TWO_TYPE_OF[p.bowlType]) : TYPES[p.bowlType];
         const middleOnly = options.deliveryResults === 'middleStumps';
-        const resultOf = (length, line) => stumpsResult(length, line, middleOnly);
+        const resultOf = (length, line) =>
+          options.deliveryResults === 'stumpsPack' ? (onStumps(length, line) ? 'stumps' : 'dot') : stumpsResult(length, line, middleOnly);
         const rows = two ? twoTypePack(type, resultOf) : packOf(type.cards, options.packSize);
         return {
           id: p.id,
@@ -319,6 +344,10 @@ export default {
   contest({ delivery, shot, options, batter, bowler, dice }) {
     const { dMod, sMod } = mods({ delivery, shot, batter, bowler, options });
     const miss = outOfZone(shot, delivery, options);
+    if (options.deliveryResults === 'stumpsPack') {
+      const [dd, sd] = options.scoring === 'dice' ? dice || [0, 0] : [delivery.score, shot.score];
+      return stumpsPackContest({ delivery, shot, miss, d: dd + dMod, s: sd + sMod });
+    }
     if (options.scoring === 'dice') {
       const [dd, sd] = dice || [0, 0];
       return contest({ delivery: { ...delivery, score: dd }, shot: { ...shot, score: miss ? OUT_OF_ZONE : sd }, options, dMod, sMod });
@@ -326,10 +355,28 @@ export default {
     return contest({ delivery, shot: miss ? { ...shot, score: OUT_OF_ZONE } : shot, options, dMod, sMod });
   },
 
-  resolve({ delivery, shot, options, field, batter, bowler, rng }) {
+  buildStumpsDeck(options) {
+    if (options.deliveryResults !== 'stumpsPack') return null;
+    return STUMPS.map(([name, result]) => ({ name, result, corner: result === 'out' ? 'W' : 'Dot', text: result === 'out' ? 'Out' : 'Not out' }));
+  },
+
+  resolve({ delivery, shot, options, field, stumps, batter, bowler, rng }) {
     const { dMod, sMod } = mods({ delivery, shot, batter, bowler, options });
     const dice = options.scoring === 'dice' ? [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)] : null;
     const miss = outOfZone(shot, delivery, options);
+    if (options.deliveryResults === 'stumpsPack') {
+      const c = this.contest({ delivery, shot, options, batter, bowler, dice });
+      const where = `${LENGTH_NAMES[delivery.length]} · ${LINE_NAMES[delivery.line]}`;
+      const pre = `${dice ? `Dice ${dice[0]} v ${dice[1]}. ` : ''}${delivery.name} v ${shot.name}`;
+      if (c.result === 'stumps') {
+        const card = stumps();
+        const out = card.result === 'out';
+        return { winner: 'bowler', wicket: out, runs: 0, rowCard: 'fielding', fielding: card, dice, text: `${pre}: outside its zone, on the stumps (${where})... ${card.name}${out ? '! OUT!' : ', not out. Dot ball.'}` };
+      }
+      if (miss) return { winner: null, runs: 0, rowCard: 'delivery', dice, text: `${pre}: outside its zone, missing the stumps (${where}). Dot ball.` };
+      const out = resolveContest(c, { delivery: dice ? { ...delivery, score: dice[0] } : delivery, shot: dice ? { ...shot, score: dice[1] } : shot, field });
+      return { ...out, dice };
+    }
     const d = dice ? { ...delivery, score: dice[0] } : delivery;
     const s = dice ? { ...shot, score: dice[1] } : shot;
     const c = contest({ delivery: d, shot: miss ? { ...s, score: OUT_OF_ZONE } : s, options, dMod, sMod });

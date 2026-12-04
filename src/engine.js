@@ -270,6 +270,8 @@ export class Game {
     this.fieldingDeck = ruleset.buildFieldingDeck
       ? new Deck(instantiate(ruleset.buildFieldingDeck(this.options, this.rng), { kind: 'fielding' }), this.rng)
       : null;
+    const stumpsCards = ruleset.buildStumpsDeck ? ruleset.buildStumpsDeck(this.options, this.rng) : null;
+    this.stumpsDeck = stumpsCards ? new Deck(instantiate(stumpsCards, { kind: 'stumps' }), this.rng) : null;
     // Squads (rulesets with a players deck): one team of players per side.
     this.squads = typeof ruleset.buildSquads === 'function' ? ruleset.buildSquads(this.options, this.rng) : null;
     this.currentIndex = 0;
@@ -905,6 +907,14 @@ export class Game {
     return card;
   }
 
+  /** Draws a stumps card (bowled, LBW or missing) for a delivery on the stumps. */
+  drawStumps() {
+    if (!this.stumpsDeck) throw new Error('This ruleset has no stumps pack');
+    const card = this.stumpsDeck.draw();
+    this.stumpsDeck.discard(card);
+    return card;
+  }
+
   resolveBall(shot, shotBlind, refillPile, handUnseen = false) {
     const inn = this.current;
     const facing = this.batterAt(inn); // before any wicket changes who is in
@@ -921,6 +931,7 @@ export class Game {
       game: this,
       batter: this.batterAt(inn).player || null,
       field: () => this.drawFielding(),
+      stumps: () => this.drawStumps(),
     });
     const outcome = {
       runs: raw.runs || 0,

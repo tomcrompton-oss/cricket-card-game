@@ -313,3 +313,13 @@ export function twoTypePack(type, resultOf) {
   }
   return rows;
 }
+
+// The stumps pack: drawn when a delivery on the stumps (good or full length,
+// middle or leg line) beats a shot outside its zone. Half out, half not out.
+export const STUMPS = [
+  ['Bowled', 'out'], ['Bowled', 'out'], ['Bowled', 'out'],
+  ['LBW', 'out'], ['LBW', 'out'], ['LBW', 'out'],
+  ['Missing off stump', 'missing'], ['Missing leg stump', 'missing'],
+  ['Going over the top', 'missing'], ['Pitched outside leg', 'missing'],
+  ['Hit outside the line', 'missing'], ['Inside edge, safe', 'missing'],
+];

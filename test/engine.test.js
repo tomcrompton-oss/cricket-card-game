@@ -6,7 +6,7 @@ import { BOWLERS, BATTING_PILES, FIELDING } from '../src/rulesets/basic-cards.js
 import { RULESETS } from '../src/rulesets/index.js';
 import squads, { battingMod, bowlingMod, playersDeck } from '../src/rulesets/squads.js';
 import { TRAITS } from '../src/rulesets/squads-cards.js';
-import fourShots, { shotMod, typeMod, inZone, stumpsResult } from '../src/rulesets/four-shots.js';
+import fourShots, { shotMod, typeMod, inZone, stumpsResult, onStumps } from '../src/rulesets/four-shots.js';
 import { BOWLERS as FS_BOWLERS, BATTING_PILES as FS_PILES, parseMods, parseZones } from '../src/rulesets/four-shots-cards.js';
 
 // Most Basic-game and Squads tests below cover batting hands; the turn-over
@@ -696,7 +696,7 @@ test('four shots: 24-card bowling packs with a third each of W, chance, dot; eve
 });
 
 test('four shots: two-faced delivery cards (front: line and length; back: quality, score, result)', () => {
-  const game = new Game({ ruleset: fourShots, seed: 4 });
+  const game = new Game({ ruleset: fourShots, seed: 4, options: { deliveryResults: 'stumps' } });
   assert.equal(game.options.deliveryFace, 'front');
   for (const b of game.innings[0].bowlers) {
     for (const c of b.deck.drawPile) {
@@ -749,7 +749,7 @@ test('zones: Slog 1 cell, Attacking 2, Controlled 3, Defensive 4, all on the 3x3
 });
 
 test('zones: a shot only scores in its zones and loses automatically outside them', () => {
-  const game = new Game({ ruleset: fourShots, seed: 5 });
+  const game = new Game({ ruleset: fourShots, seed: 5, options: { deliveryResults: 'stumps' } });
   assert.equal(game.options.shotModel, 'zones');
   assert.equal(game.options.traits, false);
   const hook = { name: 'Hook', score: 5, win: 6, lose: 'W', pile: 'slog', zones: ['short-leg'] };
@@ -807,12 +807,12 @@ test('results: only deliveries hitting the stumps are wickets; the rest are chan
   assert.equal(stumpsResult('good', 'leg'), 'W');
   assert.equal(stumpsResult('short', 'leg'), 'chance');
   assert.equal(stumpsResult('full', 'leg', true), 'chance', 'middle stumps only');
-  const game = new Game({ ruleset: fourShots, seed: 7 });
+  const game = new Game({ ruleset: fourShots, seed: 7, options: { deliveryResults: 'stumps' } });
   for (const b of game.innings[0].bowlers) for (const c of b.deck.drawPile) assert.equal(c.result, stumpsResult(c.length, c.line));
 });
 
 test('results: shot cards have no losing result - the bottom is a dot, used only for ties', () => {
-  const game = new Game({ ruleset: fourShots, seed: 8 });
+  const game = new Game({ ruleset: fourShots, seed: 8, options: { deliveryResults: 'stumps' } });
   for (const p of game.innings[0].battingPiles) for (const c of p.deck.drawPile) assert.equal(c.lose, 'dot');
   const o = game.options;
   const shot = { name: 'Drive', score: 3, win: 4, lose: 'dot', pile: 'attacking', zones: ['full-off', 'full-middle'] };
@@ -889,7 +889,7 @@ test('two bowling types: Fast and Slow, 60 cards each, results from line and len
     assert.equal(total, 60, t.name);
     assert.equal(Object.keys(t.zones).length, 9, `${t.name}: all nine zones`);
   }
-  const game = new Game({ ruleset: fourShots, seed: 13 });
+  const game = new Game({ ruleset: fourShots, seed: 13, options: { deliveryResults: 'stumps' } });
   for (const b of game.innings[0].bowlers) {
     assert.ok(['Fast', 'Slow'].includes(b.typeName));
     assert.equal(b.deck.size, 60);
@@ -1029,4 +1029,28 @@ test('smart bowler plays the delivery a smart batter does worst against', async 
     { kind: 'delivery', name: 'Good Length', score: 3, result: 'dot', bowler: 'pace' },
   ];
   assert.deepEqual(smartBowler(game, {}), { type: 'bowl', index: 1 });
+});
+
+test('stumps pack: in the zone compare scores (bowler wins: a chance); on the stumps a stumps card; else a dot', () => {
+  const game = new Game({ ruleset: fourShots, seed: 21 });
+  assert.equal(game.options.deliveryResults, 'stumpsPack');
+  const pack = game.stumpsDeck.drawPile;
+  assert.equal(pack.filter((c) => c.result === 'out').length * 2, pack.length, 'half the stumps pack is out');
+  for (const b of game.innings[0].bowlers) for (const c of b.deck.drawPile) assert.equal(c.result, onStumps(c.length, c.line) ? 'stumps' : 'dot');
+  const shot = { name: 'Drive', score: 3, win: 4, lose: 'dot', pile: 'attacking', zones: ['full-off', 'full-middle'] };
+  const d = (score, length, line) => ({ name: 'x', score, length, line });
+  const c = (dl) => fourShots.contest({ delivery: dl, shot, options: game.options });
+  assert.equal(c(d(2, 'full', 'off')).result, 4, 'green: batter higher scores the runs');
+  assert.equal(c(d(3, 'full', 'off')).result, 'dot', 'green: level is a dot');
+  assert.equal(c(d(4, 'full', 'middle')).result, 'chance', 'green: bowler higher is a chance, even on the stumps');
+  assert.equal(c(d(1, 'good', 'leg')).result, 'stumps', 'red: a stumps card, whatever the scores');
+  assert.equal(c(d(1, 'good', 'middle')).result, 'stumps');
+  assert.equal(c(d(5, 'short', 'middle')).result, 'dot', 'yellow: a dot');
+  assert.equal(c(d(5, 'good', 'off')).result, 'dot');
+  // Resolving a red ball draws from the stumps pack.
+  const before = game.stumpsDeck.drawPile.length;
+  const out = fourShots.resolve({ delivery: d(1, 'full', 'leg'), shot, options: game.options, stumps: () => game.drawStumps(), field: () => game.drawFielding() });
+  assert.equal(game.stumpsDeck.drawPile.length, before - 1);
+  assert.equal(out.wicket, out.fielding.result === 'out');
+  assert.equal(out.runs, 0);
 });

@@ -71,6 +71,7 @@ function resultValue(result, ctx) {
   if (typeof result === 'number') return result;
   if (result === 'dot') return 0;
   if (result === 'W') return -ctx.wicketValue;
+  if (result === 'stumps') return ctx.stumpsOut * -ctx.wicketValue;
   if (result === 'chance') return ctx.catchChance * -ctx.wicketValue + (1 - ctx.catchChance) * ctx.safeRuns;
   return Number(result) || 0;
 }
@@ -93,6 +94,7 @@ export function shotValue(shot, delivery, ctx) {
 function context(game, wicketValue, inn = game.current) {
   const cards = game.fieldingDeck ? [...game.fieldingDeck.drawPile, ...game.fieldingDeck.discardPile] : [];
   const safe = cards.filter((c) => c.result !== 'caught');
+  const stumpsCards = game.stumpsDeck ? [...game.stumpsDeck.drawPile, ...game.stumpsDeck.discardPile] : [];
   return {
     wicketValue,
     options: game.options,
@@ -101,6 +103,7 @@ function context(game, wicketValue, inn = game.current) {
     bowler: inn.currentBowler != null ? inn.bowlers[inn.currentBowler] : null,
     loseRule: game.options.loseRule || 'worse',
     catchChance: cards.length ? (cards.length - safe.length) / cards.length : 0.5,
+    stumpsOut: stumpsCards.length ? stumpsCards.filter((c) => c.result === 'out').length / stumpsCards.length : 0.5,
     safeRuns: safe.length ? safe.reduce((a, c) => a + (c.runs || 0), 0) / safe.length : 0,
   };
 }
