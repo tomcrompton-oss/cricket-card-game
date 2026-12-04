@@ -293,3 +293,146 @@ export function faceArt(id, role = 'batter') {
     ${head}
   </svg>`;
 }
+
+// ------------------------------------------------- shot card: zones + batter ----
+// The bowler's view of a right-handed batter with the 3x3 grid of where the
+// ball passes them: rows short (head), good (waist), full (feet); columns
+// off (left), middle, leg (right). The stumps stand in the bottom-right four
+// squares. The batter's bat is drawn over the card's target zones.
+
+const GRID = { w: 90, h: 96, col: 30, row: 32 };
+const COL = { off: 0, middle: 1, leg: 2 };
+const ROW = { short: 0, good: 1, full: 2 };
+
+function zoneCells(zones = []) {
+  return zones.map((z) => {
+    const [length, line] = z.split('-');
+    return { c: COL[line], r: ROW[length] };
+  });
+}
+
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const mul = (a, k) => [a[0] * k, a[1] * k];
+const len = (a) => Math.hypot(a[0], a[1]);
+const unit = (a) => (len(a) ? mul(a, 1 / len(a)) : [0, 1]);
+const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+
+/**
+ * Where the blade goes: centred on the zone, lying along it (tall zones
+ * upright, wide zones flat). Returns { mid, dir } with dir pointing from the
+ * handle to the toe.
+ */
+function bladeFor(cells, name) {
+  const cx = cells.reduce((a, x) => a + x.c, 0) / cells.length;
+  const cy = cells.reduce((a, x) => a + x.r, 0) / cells.length;
+  const mid = [(cx + 0.5) * GRID.col, (cy + 0.5) * GRID.row];
+  const spanC = Math.max(...cells.map((x) => x.c)) - Math.min(...cells.map((x) => x.c));
+  const spanR = Math.max(...cells.map((x) => x.r)) - Math.min(...cells.map((x) => x.r));
+  let dir;
+  if (spanR > spanC) dir = [0.25, 1]; // upright: glances, leg-side work
+  else if (spanC > spanR) dir = [1, 0.3]; // flat across: drives along the ground, punches
+  else if (cells.length > 1) dir = [0.55, 1]; // a block of cells: a defensive face
+  else {
+    // one cell: by height - pull/hook flat, cut slashing down, drives and slogs swinging up
+    dir = cells[0].r === 0 ? [1, -0.15] : cells[0].r === 2 ? [0.8, 0.6] : [1, 0.35];
+  }
+  if (/Sweep|Paddle|Scoop|Ramp/.test(name || '')) dir = [1, 0.1];
+  return { mid, dir: unit(dir) };
+}
+
+export function shotZoneArt(c) {
+  const cells = zoneCells(c.zones);
+  const leave = /Leave|Shoulder Arms/.test(c.name);
+  const kneel = /Sweep|Paddle|Scoop/.test(c.name);
+
+  // Body, standing in front of middle/off with the stumps behind to the right.
+  const feet = kneel ? [[16, 94], [46, 95]] : [[17, 95], [42, 95]];
+  let hip = kneel ? [31, 72] : [30, 58];
+  let neck = kneel ? [32, 42] : [31, 27];
+
+  // The bat: over the zone (or held up out of the way for a leave).
+  let mid;
+  let dir;
+  if (leave || !cells.length) {
+    mid = [18, 4];
+    dir = unit([-0.2, -1]);
+  } else ({ mid, dir } = bladeFor(cells, c.name));
+  const half = 15;
+  let handle = sub(mid, mul(dir, half));
+  let toe = add(mid, mul(dir, half));
+  // The handle is the end nearer the batter's shoulders.
+  if (len(sub(toe, neck)) < len(sub(handle, neck))) [handle, toe] = [toe, handle];
+  const grip = sub(handle, mul(unit(sub(toe, handle)), 7));
+
+  // Lean the upper body towards the hands if they're out of reach.
+  const reach = 30;
+  if (!kneel && grip[1] > 70) {
+    // A low ball: bend the knees and step out rather than fold in half.
+    hip = add(hip, [2, 10]);
+    neck = add(neck, [3, 10]);
+    feet[0] = [12, 95];
+  }
+  const far = len(sub(grip, neck)) - reach;
+  if (far > 0) {
+    const lean = mul(unit(sub(grip, neck)), far * 0.85);
+    neck = add(neck, lean);
+    hip = add(hip, mul(lean, 0.35));
+  }
+  // Keep the shoulders well above the hips.
+  if (neck[1] > hip[1] - 24) neck = [neck[0], hip[1] - 24];
+  const head = add(neck, [0.5, -8]);
+  const shoulderL = add(neck, [-6, 3]);
+  const shoulderR = add(neck, [6, 3]);
+  const kneeL = kneel ? [feet[0][0] + 2, feet[0][1] - 16] : [(hip[0] + feet[0][0]) / 2 - 3, (hip[1] + feet[0][1]) / 2];
+  const kneeR = kneel ? [feet[1][0] - 2, feet[1][1] - 1] : [(hip[0] + feet[1][0]) / 2 + 3, (hip[1] + feet[1][1]) / 2];
+
+  const grid = [];
+  for (let r = 0; r < 3; r++) {
+    for (let col = 0; col < 3; col++) {
+      const on = cells.some((x) => x.c === col && x.r === r);
+      grid.push(`<rect class="zcell${on ? ' on' : ''}" x="${col * GRID.col}" y="${r * GRID.row}" width="${GRID.col}" height="${GRID.row}"/>`);
+    }
+  }
+  const lines = [1, 2].map((i) => `<line class="zline" x1="${i * GRID.col}" y1="0" x2="${i * GRID.col}" y2="${GRID.h}"/>`).join('') +
+    [1, 2].map((i) => `<line class="zline" x1="0" y1="${i * GRID.row}" x2="${GRID.w}" y2="${i * GRID.row}"/>`).join('');
+
+  // Stumps: in the bottom-right four squares, about half their width.
+  const stumpTop = 44;
+  const stumps = [47, 58.5, 70]
+    .map((x) => `<rect class="stump" x="${x}" y="${stumpTop}" width="4" height="${GRID.h - stumpTop}" rx="1"/>`)
+    .join('');
+  const bails = `<rect class="bail" x="46.5" y="${stumpTop - 2}" width="13" height="2" rx="1"/><rect class="bail" x="61" y="${stumpTop - 2}" width="13" height="2" rx="1"/>`;
+
+  const limb = (a, b, w, cls = '') => `<line class="ink ${cls}" x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" stroke-width="${w}"/>`;
+  const leg = (h, k, ft) => limb(h, k, 9) + limb(k, ft, 11) + `<ellipse class="fill" cx="${f(ft[0])}" cy="${f(ft[1])}" rx="6" ry="2.6"/>`;
+  const torso = `<polygon class="fill" points="${pt(add(shoulderL, [-2, 0]))} ${pt(add(shoulderR, [2, 0]))} ${pt(add(hip, [7, 0]))} ${pt(add(hip, [-7, 0]))}"/>`;
+  const helmet = `<circle class="fill" cx="${f(head[0])}" cy="${f(head[1])}" r="7.2"/><path class="ink" stroke-width="2.2" d="M${f(head[0] - 8)} ${f(head[1] + 0.5)} h16"/>`;
+  const ball = leave || !cells.length ? (() => {
+    const z = cells.length ? bladeFor(cells, '').mid : [15, 48];
+    return `<circle class="zball" cx="${f(z[0])}" cy="${f(z[1])}" r="3"/>`;
+  })() : `<circle class="zball" cx="${f(mid[0])}" cy="${f(mid[1])}" r="3"/>`;
+
+  return `<svg class="art art-shot-zones" viewBox="-2 -2 94 100" role="img" aria-label="${esc(c.name)}: target ${esc((c.zones || []).join(', '))}">
+    <rect class="zbg" x="0" y="0" width="${GRID.w}" height="${GRID.h}"/>
+    ${grid.join('')}
+    ${stumps}${bails}
+    <g class="batter-shape">
+      ${leg(hip, kneeR, feet[1])}
+      ${leg(hip, kneeL, feet[0])}
+      ${torso}
+      ${limb(shoulderR, grip, 5.5)}
+      ${limb(shoulderL, grip, 5.5)}
+      ${limb(grip, handle, 3)}
+      ${limb(handle, toe, 7.5, 'blade')}
+      <circle class="fill" cx="${f(grip[0])}" cy="${f(grip[1])}" r="3.6"/>
+      ${helmet}
+    </g>
+    ${ball}
+    ${lines}
+  </svg>`;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+}
