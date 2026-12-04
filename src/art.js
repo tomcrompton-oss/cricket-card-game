@@ -295,13 +295,27 @@ export function faceArt(id, role = 'batter') {
 
 // ------------------------------------------------- shot card: zones + batter ----
 // The bowler's view of a right-handed batter with the 3x3 grid of where the
-// ball passes them: rows short (head), good (waist), full (feet); columns
-// off (left), middle, leg (right). The stumps stand in the bottom-right four
-// squares. The batter's bat is drawn over the card's target zones.
+// ball passes them: rows short (head height), good (waist), full (feet);
+// columns off (left), middle, leg (right).
+//
+// The stumps stand in the middle column, the off stump just reaching into the
+// off column and the leg stump into the leg column, up to halfway into the
+// good row: they touch six squares and cover only full-middle completely.
+// The batter stands mostly on the leg column, head over short-middle.
+//
+// Square colours:
+//   green  - the shot's zone: compare scores;
+//   yellow - an edge, or where the batter's head is: a catching chance;
+//   red    - full-middle: always hitting, a wicket unless the shot covers it;
+//   pink   - the other squares the stumps touch: a wicket only if the
+//            delivery card says it is hitting;
+//   white  - a dot ball.
 
 const GRID = { w: 90, h: 96, col: 30, row: 32 };
 const COL = { off: 0, middle: 1, leg: 2 };
 const ROW = { short: 0, good: 1, full: 2 };
+const STUMP_X = [27, 43, 59]; // off, middle, leg stumps (4 wide)
+const STUMP_TOP = 48;
 
 function zoneCells(zones = []) {
   return zones.map((z) => {
@@ -316,120 +330,100 @@ const mul = (a, k) => [a[0] * k, a[1] * k];
 const len = (a) => Math.hypot(a[0], a[1]);
 const unit = (a) => (len(a) ? mul(a, 1 / len(a)) : [0, 1]);
 const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+const cellCentre = (cells) => [
+  (cells.reduce((a, x) => a + x.c, 0) / cells.length + 0.5) * GRID.col,
+  (cells.reduce((a, x) => a + x.r, 0) / cells.length + 0.5) * GRID.row,
+];
 
-/**
- * Where the blade goes: centred on the zone, lying along it (tall zones
- * upright, wide zones flat). Returns { mid, dir } with dir pointing from the
- * handle to the toe.
- */
-function bladeFor(cells, name) {
-  const cx = cells.reduce((a, x) => a + x.c, 0) / cells.length;
-  const cy = cells.reduce((a, x) => a + x.r, 0) / cells.length;
-  const mid = [(cx + 0.5) * GRID.col, (cy + 0.5) * GRID.row];
-  const spanC = Math.max(...cells.map((x) => x.c)) - Math.min(...cells.map((x) => x.c));
-  const spanR = Math.max(...cells.map((x) => x.r)) - Math.min(...cells.map((x) => x.r));
-  let dir;
-  if (spanR > spanC) dir = [0.25, 1]; // upright: glances, leg-side work
-  else if (spanC > spanR) dir = [1, 0.3]; // flat across: drives along the ground, punches
-  else if (cells.length > 1) dir = [0.55, 1]; // a block of cells: a defensive face
-  else {
-    // one cell: by height - pull/hook flat, cut slashing down, drives and slogs swinging up
-    dir = cells[0].r === 0 ? [1, -0.15] : cells[0].r === 2 ? [0.8, 0.6] : [1, 0.35];
-  }
-  if (/Sweep|Paddle|Scoop|Ramp/.test(name || '')) dir = [1, 0.1];
-  return { mid, dir: unit(dir) };
+/** Cross-bat shots (bat held flat); everything else is played with a straight bat. */
+const FLAT_BAT = /Pull|Hook|Cut|Sweep|Slog|Heave|Paddle|Switch Hit|Ramp/;
+/** Shots played down on one knee or stooping low. */
+const STOOP = /Sweep|Paddle|Scoop/;
+
+/** The kind of square at column c, row r (0-2 each) for a shot card. */
+export function shotSquare(c, r, { zones = [], edges = [], stoop = false } = {}) {
+  const has = (list) => list.some((x) => x.c === c && x.r === r);
+  const head = stoop ? { c: 1, r: 1 } : { c: 1, r: 0 };
+  if (has(zones)) return 'hit';
+  if (has(edges) || (head.c === c && head.r === r)) return 'edge';
+  if (c === 1 && r === 2) return 'stumps';
+  if (r >= 1) return 'maybe'; // touched by the stumps: off, middle and leg on good; off and leg on full
+  return 'dot';
 }
 
 export function shotZoneArt(c) {
   const cells = zoneCells(c.zones);
   const edges = zoneCells(c.edges || []);
-  const leave = /Leave|Shoulder Arms/.test(c.name);
-  const kneel = /Sweep|Paddle|Scoop/.test(c.name);
+  const leave = /Leave|Shoulder Arms/.test(c.name) || !cells.length;
+  const stoop = STOOP.test(c.name);
+  const flat = FLAT_BAT.test(c.name);
 
-  // Body: a right-hander, standing across the middle and leg columns in front
-  // of the stumps.
-  const feet = kneel ? [[42, 94], [72, 95]] : [[46, 95], [70, 95]];
-  let hip = kneel ? [57, 72] : [58, 58];
-  let neck = kneel ? [58, 42] : [59, 27];
+  // The body: mostly on the leg column, head over short-middle (or lower when stooping).
+  const feet = stoop ? [[50, 94], [84, 95]] : [[64, 95], [84, 95]];
+  const hip = stoop ? [74, 74] : [74, 58];
+  const neck = stoop ? [60, 54] : [62, 28];
+  const head = stoop ? [52, 46] : [55, 18];
+  const shoulderL = add(neck, [-6, 3]);
+  const shoulderR = add(neck, [5, 3]);
 
-  // The bat: over the zone (or held up out of the way for a leave).
-  let mid;
-  let dir;
-  if (leave || !cells.length) {
-    mid = [76, 4];
-    dir = unit([0.2, -1]);
-  } else ({ mid, dir } = bladeFor(cells, c.name));
+  // The bat: straight (upright) or flat (across), placed towards the zone but
+  // within the batter's reach - its angle says more than its exact squares.
+  const target = leave ? [78, 2] : cellCentre(cells);
+  const reachFrom = add(neck, [0, 6]);
+  let toward = sub(target, reachFrom);
+  const maxReach = 34;
+  if (len(toward) > maxReach) toward = mul(unit(toward), maxReach);
+  const mid = add(reachFrom, toward);
+  const side = target[0] < neck[0] - 4 ? -1 : 1;
+  let dir; // from handle to toe
+  if (leave) dir = unit([0.15, -1]); // held up out of the way
+  else if (flat) dir = unit([side, mid[1] > 60 ? 0.25 : -0.12]);
+  else dir = unit([0.28 * side, 1]); // straight bat: toe down
   const half = 15;
   let handle = sub(mid, mul(dir, half));
   let toe = add(mid, mul(dir, half));
-  // The handle is the end nearer the batter's shoulders.
-  if (len(sub(toe, neck)) < len(sub(handle, neck))) [handle, toe] = [toe, handle];
-  const grip = sub(handle, mul(unit(sub(toe, handle)), 7));
+  if (flat && len(sub(toe, neck)) < len(sub(handle, neck))) [handle, toe] = [toe, handle];
+  if (leave) [handle, toe] = [add(mid, mul(dir, -half)), add(mid, mul(dir, half))];
+  const grip = sub(handle, mul(unit(sub(toe, handle)), 6));
 
-  // Lean the upper body towards the hands if they're out of reach.
-  const reach = 30;
-  if (!kneel && grip[1] > 70) {
-    // A low ball: bend the knees and step out rather than fold in half.
-    hip = add(hip, [2, 10]);
-    neck = add(neck, [3, 10]);
-    feet[0] = [38, 95];
-  }
-  const far = len(sub(grip, neck)) - reach;
-  if (far > 0) {
-    const lean = mul(unit(sub(grip, neck)), far * 0.85);
-    neck = add(neck, lean);
-    hip = add(hip, mul(lean, 0.35));
-  }
-  // Keep the shoulders well above the hips.
-  if (neck[1] > hip[1] - 24) neck = [neck[0], hip[1] - 24];
-  const head = add(neck, [0.5, -8]);
-  const shoulderL = add(neck, [-6, 3]);
-  const shoulderR = add(neck, [6, 3]);
-  const kneeL = kneel ? [feet[0][0] + 2, feet[0][1] - 16] : [(hip[0] + feet[0][0]) / 2 - 3, (hip[1] + feet[0][1]) / 2];
-  const kneeR = kneel ? [feet[1][0] - 2, feet[1][1] - 1] : [(hip[0] + feet[1][0]) / 2 + 3, (hip[1] + feet[1][1]) / 2];
+  const kneeL = stoop ? [feet[0][0] + 2, feet[0][1] - 16] : [(hip[0] + feet[0][0]) / 2 - 3, (hip[1] + feet[0][1]) / 2];
+  const kneeR = stoop ? [feet[1][0] - 4, feet[1][1] - 1] : [(hip[0] + feet[1][0]) / 2 + 3, (hip[1] + feet[1][1]) / 2];
 
-  // Green: the shot's hit zone (compare scores). Yellow: an edge (a chance).
-  // Red: the stumps (good/full, middle/leg) - a stumps card. White: a dot.
   const grid = [];
   for (let r = 0; r < 3; r++) {
     for (let col = 0; col < 3; col++) {
-      const on = cells.some((x) => x.c === col && x.r === r);
-      const edge = edges.some((x) => x.c === col && x.r === r);
-      const kind = on ? 'hit' : edge ? 'edge' : r >= 1 && col >= 1 ? 'stumps' : 'dot';
+      const kind = shotSquare(col, r, { zones: cells, edges, stoop });
       grid.push(`<rect class="zcell ${kind}" x="${col * GRID.col}" y="${r * GRID.row}" width="${GRID.col}" height="${GRID.row}"/>`);
     }
   }
   const lines = [1, 2].map((i) => `<line class="zline" x1="${i * GRID.col}" y1="0" x2="${i * GRID.col}" y2="${GRID.h}"/>`).join('') +
     [1, 2].map((i) => `<line class="zline" x1="0" y1="${i * GRID.row}" x2="${GRID.w}" y2="${i * GRID.row}"/>`).join('');
 
-  // Stumps: in the bottom-right four squares, about half their width.
-  const stumpTop = 44;
-  const stumps = [47, 58.5, 70]
-    .map((x) => `<rect class="stump" x="${x}" y="${stumpTop}" width="4" height="${GRID.h - stumpTop}" rx="1"/>`)
-    .join('');
-  const bails = `<rect class="bail" x="46.5" y="${stumpTop - 2}" width="13" height="2" rx="1"/><rect class="bail" x="61" y="${stumpTop - 2}" width="13" height="2" rx="1"/>`;
+  const stumps = STUMP_X.map((x) => `<rect class="stump" x="${x}" y="${STUMP_TOP}" width="4" height="${GRID.h - STUMP_TOP}" rx="1"/>`).join('');
+  const bails = `<rect class="bail" x="26.5" y="${STUMP_TOP - 2}" width="18" height="2" rx="1"/><rect class="bail" x="45.5" y="${STUMP_TOP - 2}" width="18" height="2" rx="1"/>`;
 
   const limb = (a, b, w, cls = '') => `<line class="ink ${cls}" x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" stroke-width="${w}"/>`;
   const leg = (h, k, ft) => limb(h, k, 9) + limb(k, ft, 11) + `<ellipse class="fill" cx="${f(ft[0])}" cy="${f(ft[1])}" rx="6" ry="2.6"/>`;
   const torso = `<polygon class="fill" points="${pt(add(shoulderL, [-2, 0]))} ${pt(add(shoulderR, [2, 0]))} ${pt(add(hip, [7, 0]))} ${pt(add(hip, [-7, 0]))}"/>`;
-  const helmet = `<circle class="fill" cx="${f(head[0])}" cy="${f(head[1])}" r="7.2"/><path class="ink" stroke-width="2.2" d="M${f(head[0] - 8)} ${f(head[1] + 0.5)} h16"/>`;
-  return `<svg class="art art-shot-zones" viewBox="-2 -2 94 100" role="img" aria-label="${esc(c.name)}: target ${esc((c.zones || []).join(', '))}">
+  const helmet = `<circle class="fill" cx="${f(head[0])}" cy="${f(head[1])}" r="7.2"/><path class="ink" stroke-width="2.2" d="M${f(head[0] - 8.5)} ${f(head[1] + 0.5)} h12"/>`;
+
+  return `<svg class="art art-shot-zones" viewBox="-2 -2 94 100" role="img" aria-label="${esc(c.name)}: ${flat ? 'flat' : 'straight'} bat, target ${esc((c.zones || []).join(', '))}">
     <rect class="zbg" x="0" y="0" width="${GRID.w}" height="${GRID.h}"/>
     ${grid.join('')}
+    ${lines}
     ${stumps}${bails}
     <g class="batter-shape">
       ${leg(hip, kneeR, feet[1])}
       ${leg(hip, kneeL, feet[0])}
       ${torso}
+      ${helmet}
       ${limb(shoulderR, grip, 5.5)}
       ${limb(shoulderL, grip, 5.5)}
       ${limb(grip, handle, 3)}
       ${limb(handle, toe, 9)}
       ${limb(handle, toe, 6.2, 'blade')}
       <circle class="fill" cx="${f(grip[0])}" cy="${f(grip[1])}" r="3.6"/>
-      ${helmet}
     </g>
-    ${lines}
   </svg>`;
 }
 
